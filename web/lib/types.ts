@@ -25,6 +25,9 @@ export interface Trade extends MemberLite {
   /** "ocr" when the trade was read from a scanned paper filing (may contain reading errors). */
   source?: "efile" | "ocr";
   chg: number | null;
+  /** Feed only: the member's disclosed trades (all time) and estimated 1-year return, %. */
+  member_trades?: number | null;
+  member_ret?: number | null;
 }
 
 export interface Series { d: string[]; m: number[]; s: number[] }

@@ -54,3 +54,11 @@
 .x-login form { width: min(380px, 100%); display: grid; gap: 14px; }
 .x-login h1 { font: 700 44px/1 var(--sans); letter-spacing: -0.045em; }
 .x-login .x-muted { margin-bottom: 8px; }
+
+/* feed sort */
+.x-sort { display: flex; align-items: center; gap: 10px; font: 500 13px/1.3 var(--sans); color: #A1A1A6; }
+.x-sort select {
+  flex: 1; min-width: 0; max-width: 280px; min-height: var(--tap); padding: 0 36px 0 14px; border: 0; border-radius: 12px;
+  background: var(--x-s1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23A1A1A6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center;
+  color: #fff; font: 500 15px/1.3 var(--sans); appearance: none; -webkit-appearance: none; color-scheme: dark; cursor: pointer;
+}
