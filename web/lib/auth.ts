@@ -18,8 +18,9 @@ async function hmac(data: string): Promise<string> {
   return b64url(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
 }
 
-export async function makeSession(user: string): Promise<string> {
-  const payload = b64url(enc.encode(JSON.stringify({ u: user, exp: Math.floor(Date.now() / 1000) + MAX_AGE })));
+/** `gen` is the session generation (kv.session_gen); changing the password bumps it, which signs out other devices. */
+export async function makeSession(user: string, gen = 0): Promise<string> {
+  const payload = b64url(enc.encode(JSON.stringify({ u: user, g: gen, exp: Math.floor(Date.now() / 1000) + MAX_AGE })));
   return `${payload}.${await hmac(payload)}`;
 }
 
@@ -30,14 +31,14 @@ function safeEqual(a: string, b: string): boolean {
   return r === 0;
 }
 
-export async function verifySession(token: string | undefined): Promise<boolean> {
+export async function verifySession(token: string | undefined, gen = 0): Promise<boolean> {
   if (!token) return false;
   const [payload, sig] = token.split(".");
   if (!payload || !sig) return false;
   if (!safeEqual(sig, await hmac(payload))) return false;
   try {
     const json = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
-    return json.u === (process.env.APP_USERNAME || "admin") && json.exp > Date.now() / 1000;
+    return json.u === (process.env.APP_USERNAME || "admin") && json.exp > Date.now() / 1000 && (json.g ?? 0) === gen;
   } catch {
     return false;
   }

@@ -12,6 +12,7 @@ from difflib import SequenceMatcher, get_close_matches
 
 from . import alerts, analytics, house, legislators, ocr, prices, returns, senate, signals, track
 from .db import connect, kv_get, kv_set
+from .dedupe import remove_house_duplicates
 from .net import PoliteSession
 
 log = logging.getLogger(__name__)
@@ -38,8 +39,8 @@ def insert_trades(c, filing_id: int, member_id: int, rows: list[dict], disclosed
             td = None  # an obvious typo in the filing (e.g. year 2002 for 2024)
         if dedupe and c.execute(
                 """SELECT 1 FROM trades WHERE member_id=%s AND filing_id<>%s AND type=%s AND trade_date IS NOT DISTINCT FROM %s
-                   AND amount_low IS NOT DISTINCT FROM %s AND (ticker=%s OR (ticker IS NULL AND asset=%s)) LIMIT 1""",
-                (member_id, filing_id, t["type"], td, t["amount_low"], t["ticker"], t["asset"][:500])).fetchone():
+                   AND owner=%s AND amount_low IS NOT DISTINCT FROM %s AND (ticker=%s OR (ticker IS NULL AND asset=%s)) LIMIT 1""",
+                (member_id, filing_id, t["type"], td, t["owner"], t["amount_low"], t["ticker"], t["asset"][:500])).fetchone():
             continue
         lag = (disclosed - td).days if (disclosed and td) else None
         c.execute("""INSERT INTO trades (filing_id, row_no, member_id, owner, ticker, asset, asset_type, type,
@@ -97,7 +98,8 @@ def sync_house(c, d: legislators.Directory, s: PoliteSession, stats: dict) -> No
                 if status == "paper":
                     log.info("House scanned filing skipped: %s %s", f.doc_id, f.url)
                     stats["house_paper"] += 1
-                stats["house_trades"] += insert_trades(c, fid, mid, rows, f.filing_date, f.url)
+                # dedupe: an amended PTR repeats the original's rows (the House index doesn't mark amendments).
+                stats["house_trades"] += insert_trades(c, fid, mid, rows, f.filing_date, f.url, dedupe=True)
                 stats["house_filings"] += 1
             except Exception as e:
                 c.rollback()
@@ -357,6 +359,8 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
             c.rollback()
             stats["errors"] += 1
             log.error("OCR pass failed: %s\n%s", e, traceback.format_exc())
+        stats["house_duplicates_removed"] = remove_house_duplicates(c)
+        c.commit()
         if not skip_prices:
             stats["prices"] = prices.update_all(c, PoliteSession(min_interval=0.35))
         stats["returns"] = returns.refresh(c)

@@ -186,7 +186,7 @@ function ChangePassword() {
     try {
       await api("/api/password", { json: { current: cur, next } });
       setCur(""); setNext(""); setAgain("");
-      setMsg({ ok: true, text: "Password changed. Use it next time you sign in." });
+      setMsg({ ok: true, text: "Password changed. Other devices are signed out; this one stays signed in." });
     } catch (err) {
       setMsg({ ok: false, text: (err as Error).message });
     } finally {
