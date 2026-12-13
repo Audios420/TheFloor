@@ -6,7 +6,7 @@ Floor Report is a private, self-hosted tracker for stock trades disclosed by U.S
 It's for personal use and costs $0: no paid APIs. The spec is `PROMPT.md`, and the approved design is `design/index.html`.
 
 **Live:** https://thefloor.rekit.tech (HTTPS, single login; username `Rekit`, password in `.env`)
-**Code:** `/root/floor-report` on the VPS, a git repo on branch `main` (GitHub push pending)
+**Code:** `/root/floor-report` on the VPS, branch `main`, pushed to private GitHub repo `Audios420/thefloor` (remote `origin` = `github-floor:Audios420/thefloor.git`, deploy key with write access)
 
 ## Status: deployed and syncing
 
@@ -69,6 +69,7 @@ All on 2026-12-13:
 11. Upgraded to Next.js 15.5 / React 19 (commit `1542d0a`).
 12. Added OAuth 2.1 to `/api/mcp` so claude.ai can add it as a custom connector; tested end to end (`276be17`).
 13. Built the OCR reader for scanned filings, labelled OCR trades "Scanned" in the app, and limited alerts to disclosures from the last 14 days (`75c388a`). The backlog run is postponed (see Pending).
+14. Pushed to GitHub `Audios420/thefloor`, merging the repo's existing auto-deploy commit; `.gitignore` keeps `worker/floor/schema.sql` tracked.
 
 ## Secrets
 
@@ -101,7 +102,7 @@ Handwritten forms and very faint scans mostly stay `paper`. Each filing's result
 
 - Email alerts: put SMTP settings in `.env` (code is ready; skipped for now on 2026-12-13)
 - Choose a stronger login password (the current one is short and guessable; the login allows 10 failed tries per 15 min per address)
-- Push the git repo to a private GitHub repo (deploy key and `github-floor` alias are ready)
+- Auto-deploy from GitHub: `deploy/` has a 2-minute systemd timer (added from another session). Not installed on this server yet: `bash deploy/install-autodeploy.sh`
 - Improve OCR on faint Senate scans and handwriting (bump `VERSION` in `ocr.py` so syncs re-read)
 
 ## Everyday commands
