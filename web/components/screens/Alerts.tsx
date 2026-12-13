@@ -162,8 +162,47 @@ export default function Alerts() {
             </div>
           </>
         )}
+        <ChangePassword />
         <Footer />
       </div>
     </section>
+  );
+}
+
+function ChangePassword() {
+  const [cur, setCur] = useState("");
+  const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (next !== again) { setMsg({ ok: false, text: "The new passwords don't match." }); return; }
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api("/api/password", { json: { current: cur, next } });
+      setCur(""); setNext(""); setAgain("");
+      setMsg({ ok: true, text: "Password changed. Use it next time you sign in." });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="x-card x-h" style={{ gap: 12 }} onSubmit={submit}>
+      <p className="x-h3">Change password</p>
+      <div className="x-field"><label htmlFor="pw-cur">Current password</label>
+        <input id="pw-cur" className="x-input" type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} required /></div>
+      <div className="x-field"><label htmlFor="pw-new">New password (at least 12 characters)</label>
+        <input id="pw-new" className="x-input" type="password" autoComplete="new-password" minLength={12} value={next} onChange={(e) => setNext(e.target.value)} required /></div>
+      <div className="x-field"><label htmlFor="pw-again">New password again</label>
+        <input id="pw-again" className="x-input" type="password" autoComplete="new-password" minLength={12} value={again} onChange={(e) => setAgain(e.target.value)} required /></div>
+      <button className="x-btn x-btn--solid" disabled={busy}>{busy ? "Saving…" : "Change password"}</button>
+      {msg && <p className={msg.ok ? "x-muted" : "x-err"} role="status">{msg.text}</p>}
+    </form>
   );
 }
