@@ -1,8 +1,50 @@
+# --- Secrets: never commit these ---
 .env
-node_modules
-.next
-__pycache__
+.env.*
+!.env.example
+*.pem
+*.key
+id_*
+secrets/
+
+# --- Dependencies and build output ---
+node_modules/
+.next/
+out/
+build/
+dist/
+.turbo/
 *.tsbuildinfo
-handoff.tgz
-.pytest_cache
+next-env.d.ts
+.pnpm-store/
+.npm/
+.yarn/
+
+# --- Database and server data (lives on the VPS only) ---
+pgdata/
+postgres-data/
+postgres_data/
+db-data/
+db_data/
+data/
+volumes/
+caddy_data/
+caddy_config/
+caddy/data/
+caddy/config/
+backups/
+*.sql
+*.sql.gz
+*.dump
+
+# --- Logs and OS junk ---
+*.log
+logs/
+.DS_Store
+!worker/floor/schema.sql
+
+# --- Python and local files ---
+__pycache__
 *.pyc
+.pytest_cache
+handoff.tgz
