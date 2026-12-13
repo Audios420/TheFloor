@@ -9,8 +9,10 @@ const ORDER: Record<string, string> = {
   latest: "s.last_filed DESC NULLS LAST, s.trades DESC",
   big: "s.biggest_low DESC NULLS LAST, s.biggest_high DESC NULLS LAST",
 };
+/** Best returns needs a few trades in the window, so one lucky trade doesn't top the list. */
+const MIN_TRADES = 5;
 const FILTER: Record<string, string> = {
-  ret: "s.est_return IS NOT NULL",
+  ret: `s.est_return IS NOT NULL AND s.trades >= ${MIN_TRADES}`,
   active: "s.trades > 0",
   latest: "s.last_filed IS NOT NULL",
   big: "s.biggest_low IS NOT NULL",

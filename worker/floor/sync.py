@@ -10,7 +10,7 @@ import traceback
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
-from . import alerts, analytics, house, legislators, ocr, prices, returns, senate
+from . import alerts, analytics, house, legislators, ocr, prices, returns, senate, track
 from .db import connect, kv_get, kv_set
 from .net import PoliteSession
 
@@ -364,6 +364,8 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
         n = analytics.compute_member_stats(c)
         c.commit()
         log.info("Leaderboard stats for %d members", n)
+        log.info("Track records for %d members", track.compute_track_records(c))
+        c.commit()
         stats["notifications"] = alerts.generate(c, quiet=first_run or kind == "backfill")
         c.commit()
         alerts.email_digest(c)

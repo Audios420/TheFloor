@@ -17,7 +17,7 @@ import sys
 from . import db
 
 # Bump when member_stats gains columns, so the worker recomputes them once at start instead of waiting for a sync.
-STATS_VERSION = 2
+STATS_VERSION = 3
 
 
 def main(argv: list[str]) -> None:
@@ -36,6 +36,8 @@ def main(argv: list[str]) -> None:
         with db.conn() as c:
             print(returns.refresh(c), "trade returns refreshed")
             print(compute_member_stats(c), "members")
+            from .track import compute_track_records
+            print(compute_track_records(c), "track records")
     elif cmd == "ocr":
         db.migrate()
         from .analytics import compute_member_stats
@@ -45,6 +47,8 @@ def main(argv: list[str]) -> None:
             print(ocr_pending(c))
             returns.refresh(c)
             print(compute_member_stats(c), "members' stats refreshed")
+            from .track import compute_track_records
+            compute_track_records(c)
     elif cmd == "cron":
         db.migrate()
         # Fill columns a new release added (they would otherwise stay empty until the next 6-hourly sync).
@@ -53,7 +57,9 @@ def main(argv: list[str]) -> None:
         with db.conn() as c:
             logging.info("Startup refresh: %d trade returns", returns.refresh(c))
             if db.kv_get(c, "stats_version") != STATS_VERSION:
+                from .track import compute_track_records
                 logging.info("Startup refresh: %d members' stats", compute_member_stats(c))
+                logging.info("Startup refresh: %d track records", compute_track_records(c))
                 db.kv_set(c, "stats_version", STATS_VERSION)
         with db.conn() as c:
             empty = not c.execute("SELECT 1 FROM sync_runs WHERE status = 'ok' LIMIT 1").fetchone()
