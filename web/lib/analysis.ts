@@ -15,7 +15,8 @@ tickers worth researching further because of what this member (and others in Con
 Ground every statement in this data and cite specifics (tickers, dates, amounts, %). Don't invent news, prices or events; label general context as general.
 - Amounts are disclosed ranges, so returns and portfolio values are estimates from disclosed ranges.
 - Trades are disclosed up to 45 days late (sometimes later). A follower can only act from the disclosure date, so weigh how much a stock has
-  already moved: "chg" is % from the first close on/after the trade date to the latest close.
+  already moved: "chg" is % from the first close on/after the trade date to the latest close, and "chg_disc" is % from the first close
+  on/after the disclosure date (what a follower could have earned).
 - Trades with source "ocr" were read from scanned paper filings and may contain reading errors.
 - Spouse or dependent trades may not reflect the member's own decisions.
 - Describe committee overlap neutrally, without implying wrongdoing.
@@ -62,7 +63,7 @@ export async function memberAnalysisData(m: Member) {
     tickers,
     recent_trades: ((p?.history || []) as any[]).slice(0, 200).map((h) => ({
       ticker: h.ticker, asset: h.ticker ? undefined : h.asset, type: h.type, owner: h.owner, low: h.low, high: h.high,
-      traded: h.traded, disclosed: h.disclosed, lag: h.lag, chg: h.chg, source: h.source === "ocr" ? "ocr" : undefined,
+      traded: h.traded, disclosed: h.disclosed, lag: h.lag, chg: h.chg, chg_disc: h.chg_disc, source: h.source === "ocr" ? "ocr" : undefined,
     })),
   };
 }

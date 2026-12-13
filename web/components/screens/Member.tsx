@@ -152,7 +152,8 @@ export default function Member() {
                             </span>
                             <span className="x-hist-amt">
                               <span className="x-meta">{range(h.low, h.high)}</span>
-                              {h.chg !== null && <span className={"x-meta " + (h.chg >= 0 ? "x-up" : "x-down")}>{pct(h.chg)}</span>}
+                              {h.chg !== null && <span className={"x-meta " + (h.chg >= 0 ? "x-up" : "x-down")} title="Since the trade date">{pct(h.chg)}</span>}
+                              {h.chg_disc != null && <span className={"x-meta " + (h.chg_disc >= 0 ? "x-up" : "x-down")} title="Since the disclosure date">{pct(h.chg_disc)} disc.</span>}
                             </span>
                           </li>
                         );

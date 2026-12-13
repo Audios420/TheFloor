@@ -215,3 +215,11 @@ ALTER TABLE trades ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'efile'
 ALTER TABLE filings ADD COLUMN IF NOT EXISTS ocr_version INT;   -- reader version that last processed a paper filing
 ALTER TABLE filings ADD COLUMN IF NOT EXISTS ocr_note TEXT;     -- what OCR found, e.g. "OCR: 10 trades from 2/2 pages"
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;  -- set from the app's Change password form; overrides APP_PASSWORD
+
+-- Stored price moves per trade (floor/returns.py), refreshed after each price update.
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS chg_trade NUMERIC(12,2);  -- % since the trade date
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS chg_disc  NUMERIC(12,2);  -- % since the disclosure date (what a follower could get)
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS spy_disc  NUMERIC(12,2);  -- SPY % over the same span as chg_disc
+-- Leaderboard, entering on disclosure dates instead of trade dates.
+ALTER TABLE member_stats ADD COLUMN IF NOT EXISTS est_return_disc DOUBLE PRECISION;
+ALTER TABLE member_stats ADD COLUMN IF NOT EXISTS spy_return_disc DOUBLE PRECISION;

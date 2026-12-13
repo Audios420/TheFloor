@@ -10,7 +10,7 @@ import traceback
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
-from . import alerts, analytics, house, legislators, ocr, prices, senate
+from . import alerts, analytics, house, legislators, ocr, prices, returns, senate
 from .db import connect, kv_get, kv_set
 from .net import PoliteSession
 
@@ -359,6 +359,8 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
             log.error("OCR pass failed: %s\n%s", e, traceback.format_exc())
         if not skip_prices:
             stats["prices"] = prices.update_all(c, PoliteSession(min_interval=0.35))
+        stats["returns"] = returns.refresh(c)
+        c.commit()
         n = analytics.compute_member_stats(c)
         c.commit()
         log.info("Leaderboard stats for %d members", n)

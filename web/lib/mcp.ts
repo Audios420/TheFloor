@@ -1,6 +1,6 @@
 // Read-only MCP tools over the Floor Report database. Every estimate is labeled as such.
 import { analytics, one, q, userId } from "./db";
-import { CHG_SQL, PRICE_JOINS, TRADE_COLS } from "./sql";
+import { CHG_SQL, TRADE_COLS } from "./sql";
 import { ANALYSIS_GUIDE, clusterBuys, memberAnalysisData } from "./analysis";
 
 type Json = Record<string, unknown>;
@@ -50,9 +50,10 @@ export const TOOLS: Tool[] = [
       }
       params.push(clamp(a.limit, 1, 100, 20));
       const rows = await q(`SELECT ${TRADE_COLS}, ${CHG_SQL} FROM trades t JOIN members m ON m.id = t.member_id
-        LEFT JOIN securities s ON s.ticker = t.ticker ${PRICE_JOINS}
+        LEFT JOIN securities s ON s.ticker = t.ticker
         WHERE ${where.join(" AND ")} ORDER BY t.disclosure_date DESC, t.id DESC LIMIT $${params.length}`, params);
-      return { trades: rows.map((r) => ({ ...r, pct_since_trade: r.chg, chg: undefined })), note: NOTE };
+      return { trades: rows.map((r) => ({ ...r, pct_since_trade: r.chg, pct_since_disclosure: r.chg_disc, spy_since_disclosure: r.spy_disc,
+        chg: undefined, chg_disc: undefined, spy_disc: undefined })), note: NOTE };
     },
   },
   {

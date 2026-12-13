@@ -19,12 +19,16 @@ const FILTER: Record<string, string> = {
 export async function GET(req: NextRequest) {
   const tab = req.nextUrl.searchParams.get("tab") || "ret";
   const p = req.nextUrl.searchParams.get("p") === "3M" ? "3M" : "1Y";
+  // entry=disc ranks by what a follower could have earned (entering on disclosure dates).
+  const disc = req.nextUrl.searchParams.get("entry") === "disc";
   if (!ORDER[tab]) return NextResponse.json({ error: "bad tab" }, { status: 400 });
   const rows = await q(`
-    SELECT m.slug, m.full_name, m.party, m.state, m.chamber, s.est_return, s.spy_return, s.trades, s.last_filed,
+    SELECT m.slug, m.full_name, m.party, m.state, m.chamber,
+           ${disc ? "s.est_return_disc AS est_return, s.spy_return_disc AS spy_return" : "s.est_return, s.spy_return"},
+           s.trades, s.last_filed,
            s.biggest_low, s.biggest_high, s.avg_lag
     FROM member_stats s JOIN members m ON m.id = s.member_id
-    WHERE s.period = $1 AND ${FILTER[tab]}
-    ORDER BY ${ORDER[tab]} LIMIT 100`, [p]);
+    WHERE s.period = $1 AND ${disc ? FILTER[tab].replace("est_return", "est_return_disc") : FILTER[tab]}
+    ORDER BY ${disc ? ORDER[tab].replace("est_return", "est_return_disc") : ORDER[tab]} LIMIT 100`, [p]);
   return NextResponse.json({ rows });
 }

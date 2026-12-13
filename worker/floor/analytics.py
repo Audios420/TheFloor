@@ -174,7 +174,7 @@ def largest_remainder(pairs: list[tuple[str, float]]) -> list[list]:
 
 def member_trades(c, member_id: int) -> list[dict]:
     return c.execute("""SELECT id, ticker, asset, asset_type, type, owner, amount_low, amount_high, trade_date,
-                               disclosure_date, filing_lag_days, source_url, source
+                               disclosure_date, filing_lag_days, source_url, source, chg_disc, spy_disc
                         FROM trades WHERE member_id = %s ORDER BY trade_date DESC NULLS LAST, id DESC""",
                      (member_id,)).fetchall()
 
@@ -273,6 +273,7 @@ def member_profile(c, member_id: int) -> dict:
         "disclosed": t["disclosure_date"].isoformat() if t["disclosure_date"] else None,
         "lag": t["filing_lag_days"], "url": t["source_url"], "source": t.get("source", "efile"),
         "chg": price_change(prices, t["ticker"], t["trade_date"]),
+        "chg_disc": float(t["chg_disc"]) if t.get("chg_disc") is not None else None,
         "name": (sec.get(t["ticker"]) or {}).get("name") if t["ticker"] else None,
     } for t in trades[:150]]
     out["as_of"] = sim.index.index[-1].date().isoformat() if sim is not None else None
@@ -330,22 +331,26 @@ def compute_member_stats(c) -> int:
     for mid_ in members:
         trades = member_trades(c, mid_)
         sim = simulate(trades, prices) if not prices.empty else None
+        # What a follower could have earned: the same simulation entering on disclosure dates.
+        sim_d = simulate(trades, prices, entry="disclosure_date") if not prices.empty else None
         for period, days in (("3M", 91), ("1Y", 365)):
             since = today - timedelta(days=days)
             win = [t for t in trades if t["trade_date"] and t["trade_date"] >= since]
             filed = [t for t in trades if t["disclosure_date"] and t["disclosure_date"] >= since]
             r, s = period_return(sim, days) if sim is not None else (None, None)
+            rd, sd = period_return(sim_d, days) if sim_d is not None else (None, None)
             lags = [t["filing_lag_days"] for t in win if t["filing_lag_days"] is not None]
             big = max(filed, key=lambda t: (t["amount_low"] or 0), default=None)
             c.execute("""INSERT INTO member_stats (member_id, period, est_return, spy_return, trades, last_filed,
-                           biggest_low, biggest_high, avg_lag, computed_at)
-                         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s, now())
+                           biggest_low, biggest_high, avg_lag, est_return_disc, spy_return_disc, computed_at)
+                         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now())
                          ON CONFLICT (member_id, period) DO UPDATE SET est_return=EXCLUDED.est_return,
                            spy_return=EXCLUDED.spy_return, trades=EXCLUDED.trades, last_filed=EXCLUDED.last_filed,
                            biggest_low=EXCLUDED.biggest_low, biggest_high=EXCLUDED.biggest_high, avg_lag=EXCLUDED.avg_lag,
+                           est_return_disc=EXCLUDED.est_return_disc, spy_return_disc=EXCLUDED.spy_return_disc,
                            computed_at=now()""",
                       (mid_, period, r, s, len(win), max((t["disclosure_date"] for t in trades if t["disclosure_date"]), default=None),
                        big["amount_low"] if big else None, big["amount_high"] if big else None,
-                       sum(lags) / len(lags) if lags else None))
+                       sum(lags) / len(lags) if lags else None, rd, sd))
         n += 1
     return n
