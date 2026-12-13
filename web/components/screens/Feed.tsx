@@ -123,6 +123,12 @@ export default function Feed() {
             {status?.latest && <span className="x-note" role="note">Updated {day(status.latest)}</span>}
           </div>
           <p>Public STOCK Act disclosures. Members must report within 45 days, so every trade shows both the trade date and the disclosure date.</p>
+          {status?.issues?.length > 0 && (
+            <div className="x-flag" role="status" style={{ marginTop: 12 }}>
+              <p>Data health</p>
+              {status.issues.map((t: string) => <p key={t}>{t}</p>)}
+            </div>
+          )}
         </div>
         <input className="x-search" type="search" placeholder="Search member or ticker" aria-label="Search member or ticker"
           value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -140,7 +146,7 @@ export default function Feed() {
             <p className="x-empty">{status && !status.trades ? "No disclosures yet. The first sync is still running." : "No trades match."}</p>}
         </div>
         {more && <div ref={sentinel} className="x-more"><button className="x-btn" onClick={() => load(false, next)}>Load more</button></div>}
-        <Footer note={status ? `${(status.trades || 0).toLocaleString()} trades from ${(status.filings || 0).toLocaleString()} filings. ${status.scanned_trades ? `${status.scanned_trades.toLocaleString()} trades read by OCR from ${status.scanned} scanned paper filings (tagged "Scanned"); ` : ""}${status.paper || 0} scanned filings unreadable or empty. "% since trade" uses adjusted daily closes.` : undefined} />
+        <Footer note={status ? `${(status.trades || 0).toLocaleString()} trades from ${(status.filings || 0).toLocaleString()} filings. ${status.scanned_trades ? `${status.scanned_trades.toLocaleString()} trades read by OCR from ${status.scanned} scanned paper filings (tagged "Scanned"); ` : ""}${status.paper || 0} scanned filings unreadable or empty. "% since trade" and "% since disclosed" use adjusted daily closes.${status.last_ok ? ` Last sync ${new Date(status.last_ok).toLocaleString()}.` : ""}${status.backup ? ` Last backup ${new Date(status.backup.at).toLocaleDateString()}.` : ""}${status.version ? ` Version ${status.version}.` : ""}` : undefined} />
       </div>
     </section>
   );

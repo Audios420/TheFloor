@@ -156,6 +156,14 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - Fixed a crash with Reduce Motion on: GSAP's ScrollTrigger wasn't registered when motion was reduced, so the Feed's
       infinite scroll threw and the whole app showed "Application error" (`lib/motion.ts`).
 
+25. **Data health and backups:**
+    - `/api/status` returns `issues`, shown as a "Data health" banner on the Feed: no good sync for 13+ hours, last sync
+      failed, prices over 5 days old, no backup in 50+ hours, or the latest GitHub update failed to build. The Feed footer
+      shows the last sync, last backup and the running version (`GIT_SHA`, set by auto-deploy).
+    - Auto-deploy (`deploy/autodeploy.sh`) records each deploy in `kv.deploy` (`ok`/`failed`), and now retries a failed build
+      on the next check even with no new commits (`.deploy-failed`, gitignored); before, a failed build was never retried.
+    - New `backup` service: nightly `pg_dump` into the `db-backups` volume, 14 days kept (`deploy/backup.sh`, README "Backups").
+
 ## Pending: scanned-filing backlog (running through the regular syncs)
 
 Paused 2026-12-13 16:58 UTC at 121 of 235 filings (6,026 OCR trades, 42% with a ticker). Since change 15 (History) each
