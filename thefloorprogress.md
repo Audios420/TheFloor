@@ -22,7 +22,9 @@ It's for personal use and costs $0: no paid APIs. The spec is `PROMPT.md`, and t
 | UI | ✅ | Matches the mockup: splash intro, Feed, Leaderboard, Stocks, Stock page, Member profile, Alerts, Portfolio; GSAP + ScrollTrigger motion; mobile tab bar / desktop sidebar |
 | Tests | ✅ | 24 passing: parsers tested on real filings in `worker/tests/fixtures`, plus member matching |
 | Deploy | ✅ | Shared edge proxy in `/root/edge` serves both rekit.tech and thefloor.rekit.tech; each app updates independently. DNS A/AAAA records for `thefloor` were added in Hostinger |
-| MCP server | ✅ | `/api/mcp`, read-only, 7 tools, bearer token auth |
+| MCP server | ✅ | `/api/mcp`, read-only, 7 tools. Static bearer token (Claude Code) or OAuth 2.1 (claude.ai custom connector) |
+| Next.js 15 | ✅ | Next 15.5.29 + React 19.2.9 (from 14.2.35) |
+| OCR of scanned filings | ✅ code, ⏸ backlog | `worker/floor/ocr.py`. Deployed, tested, but **not yet run on the backlog** (see Pending) |
 
 ## Data (as of 2026-12-13)
 
@@ -64,25 +66,43 @@ All on 2026-12-13:
 9. Moved HTTPS to the shared edge proxy in `/root/edge` so Rekit and Floor Report update independently.
 10. Put the code under git (first commit `551d119`). `.env` and `handoff.tgz` are ignored. Made a repo-only SSH deploy key at `~/.ssh/floor_report_deploy`, with the `github-floor` host alias in `~/.ssh/config`.
 
+11. Upgraded to Next.js 15.5 / React 19 (commit `1542d0a`).
+12. Added OAuth 2.1 to `/api/mcp` so claude.ai can add it as a custom connector; tested end to end (`276be17`).
+13. Built the OCR reader for scanned filings, labelled OCR trades "Scanned" in the app, and limited alerts to disclosures from the last 14 days (`75c388a`). The backlog run is postponed (see Pending).
+
 ## Secrets
 
-Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, session secret, DB password, MCP token and SMTP settings.
+Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, session secret, DB password, MCP token and SMTP settings. `.env` also holds `PUBLIC_URL` (OAuth metadata) and `OCR_PER_SYNC`.
 
 ## Changes from the spec
 
 - Prices come from Yahoo rather than Stooq, which blocks scripts.
 - The stock page's monthly bar chart covers 12 months; the buy/sell tiles cover 90 days.
 - A paused mirror freezes its value rather than continuing to track positions.
-- Claude.ai custom connectors need OAuth, which the MCP server doesn't implement. Use it from Claude Code with a header.
+
+## Pending: scanned-filing backlog (decided 2026-12-13 to run it later)
+
+The OCR reader is deployed, but none of the 235 scanned filings (191 House, 44 Senate) have been read yet.
+`OCR_PER_SYNC=0` in `.env` keeps the 6-hourly sync from starting on them by itself.
+
+To run it (expect about an hour; it runs at low CPU priority, so Rekit isn't slowed):
+
+```bash
+docker compose exec -d worker python -m floor.cli ocr      # reads every unread scan, then refreshes stats
+docker compose logs -f worker | grep OCR                    # progress: "OCR House 9116425: OCR: 10 trades from 2/2 pages"
+```
+
+Then set `OCR_PER_SYNC=40` in `.env` and run `docker compose up -d worker`, so new scans are read on each sync.
+Old trades found this way don't send alerts (alerts only fire for disclosures from the last 14 days).
+Expect typed forms and broker spreadsheets (McCaul, Khanna, Wied, Harshbarger, Fleischmann, Blumenthal) to read well.
+Handwritten forms and very faint scans mostly stay `paper`. Each filing's result is in `filings.ocr_note`.
 
 ## Possible next steps
 
-- Set up SMTP in `.env` for email alerts (currently in-app only)
+- Email alerts: put SMTP settings in `.env` (code is ready; skipped for now on 2026-12-13)
 - Choose a stronger login password (the current one is short and guessable; the login allows 10 failed tries per 15 min per address)
-- OCR for scanned paper filings (currently skipped)
-- Put `/root/floor-report` under git and push to a private repo
-- OAuth on `/api/mcp` so it works as a claude.ai connector
-- Next.js 14 → 15 upgrade (currently on the patched 14.2.35)
+- Push the git repo to a private GitHub repo (deploy key and `github-floor` alias are ready)
+- Improve OCR on faint Senate scans and handwriting (bump `VERSION` in `ocr.py` so syncs re-read)
 
 ## Everyday commands
 
@@ -94,5 +114,6 @@ docker compose down                                       # stop
 docker compose logs -f worker                             # watch syncs
 docker compose exec worker python -m floor.cli sync       # sync now
 docker compose exec worker python -m floor.cli backfill   # re-run backfill (skips parsed filings)
+docker compose exec worker python -m floor.cli ocr        # read scanned filings not yet read
 docker compose run --rm --no-deps worker python -m pytest -q
 ```
