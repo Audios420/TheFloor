@@ -5,7 +5,8 @@ _Last updated: 2026-12-13_
 Floor Report is a private, self-hosted tracker for stock trades disclosed by U.S. Senators and House members (STOCK Act).
 It's for personal use and costs $0: no paid APIs. The spec is `PROMPT.md`, and the approved design is `design/index.html`.
 
-**Live:** https://thefloor.rekit.tech (HTTPS, single login; username `Rekit`, password in `.env`)
+**Live:** https://thefloor.rekit.tech (HTTPS, single login; username `Rekit`. The password is changed in the app, under Alerts → Change password,
+and stored hashed in `users.password_hash`. Until one is set there, `APP_PASSWORD` in `.env` is used)
 **Code:** `/root/floor-report` on the VPS, branch `main`, pushed to private GitHub repo `Audios420/TheFloor` (remote `origin` = `github-floor:Audios420/TheFloor.git`, deploy key with write access)
 
 ## Status: deployed and syncing
@@ -89,6 +90,10 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
 - Prices come from Yahoo rather than Stooq, which blocks scripts.
 - The stock page's monthly bar chart covers 12 months; the buy/sell tiles cover 90 days.
 - A paused mirror freezes its value rather than continuing to track positions.
+16. Added **Change password** to the app (bottom of Alerts). It needs the current password, at least 12 characters, and is throttled
+    like the login. The scrypt hash is stored in `users.password_hash` and replaces `APP_PASSWORD` once set. Sessions already
+    signed in stay signed in (the cookie isn't tied to the password); use Sign out on other devices.
+17. Email alerts: the user decided not to use them (2026-12-13). The code stays, off while `SMTP_HOST` is empty.
 
 ## Pending: scanned-filing backlog (running through the regular syncs)
 
@@ -139,8 +144,6 @@ push to GitHub or see the server, so:
 
 ## Possible next steps
 
-- Email alerts: put SMTP settings in `.env` (code is ready; skipped for now on 2026-12-13)
-- Choose a stronger login password (the current one is short and guessable; the login allows 10 failed tries per 15 min per address)
 - Improve OCR on faint Senate scans and handwriting (bump `VERSION` in `ocr.py` so syncs re-read)
 
 ## Everyday commands
