@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { q } from "@/lib/db";
-import { CHG_SQL, PRICE_JOINS, TRADE_COLS } from "@/lib/sql";
+import { CHG_SQL, TRADE_COLS } from "@/lib/sql";
 
 export const dynamic = "force-dynamic";
 const PAGE = 30;
@@ -11,8 +11,12 @@ const ORDER: Record<string, string> = {
   // OCR can misread a year, so a trade date in the future never jumps to the top.
   traded: "CASE WHEN trade_date <= current_date THEN trade_date END DESC NULLS LAST, id DESC",
   size: "coalesce(amount_high, amount_low) DESC NULLS LAST, amount_low DESC NULLS LAST, disclosure_date DESC, id DESC",
-  gain: "chg DESC NULLS LAST, disclosure_date DESC, id DESC",
-  loss: "chg ASC NULLS LAST, disclosure_date DESC, id DESC",
+  // What a follower could have earned: from the disclosure date.
+  gain: "chg_disc DESC NULLS LAST, disclosure_date DESC, id DESC",
+  loss: "chg_disc ASC NULLS LAST, disclosure_date DESC, id DESC",
+  // What the member got: from the trade date.
+  gain_trade: "chg DESC NULLS LAST, disclosure_date DESC, id DESC",
+  loss_trade: "chg ASC NULLS LAST, disclosure_date DESC, id DESC",
   active: "member_trades DESC NULLS LAST, slug, disclosure_date DESC, id DESC",
   roi: "member_ret DESC NULLS LAST, slug, disclosure_date DESC, id DESC",
   late: "filing_lag_days DESC NULLS LAST, disclosure_date DESC, id DESC",
@@ -32,7 +36,8 @@ export async function GET(req: NextRequest) {
   if (f === "senate") where.push("m.chamber = 'Senate'");
   if (f === "house") where.push("m.chamber = 'House'");
   if (f === "big") where.push("t.amount_low > 50000");
-  if (sort === "gain" || sort === "loss") where.push("t.ticker IS NOT NULL");
+  if (sort === "gain" || sort === "loss") where.push("t.chg_disc IS NOT NULL");
+  if (sort === "gain_trade" || sort === "loss_trade") where.push("t.chg_trade IS NOT NULL");
   if (query) {
     params.push(query.toUpperCase(), "%" + query.toLowerCase() + "%");
     where.push(`(t.ticker = $${params.length - 1} OR lower(m.full_name) LIKE $${params.length} OR lower(coalesce(s.name, t.asset)) LIKE $${params.length})`);
@@ -47,7 +52,6 @@ export async function GET(req: NextRequest) {
       LEFT JOIN (SELECT member_id, count(*)::int AS n FROM trades WHERE disclosure_date IS NOT NULL GROUP BY member_id) mc
         ON mc.member_id = t.member_id
       LEFT JOIN member_stats ms ON ms.member_id = t.member_id AND ms.period = '1Y'
-      ${PRICE_JOINS}
       WHERE ${where.join(" AND ")}
     ) x
     ORDER BY ${ORDER[sort]}

@@ -18,6 +18,7 @@ export default function Leaderboard() {
   const nav = useNav();
   const [tab, setTab] = useState<Tab>("ret");
   const [p, setP] = useState<"3M" | "1Y">("1Y");
+  const [entry, setEntry] = useState<"trade" | "disc">("trade");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState("");
   const list = useRef<HTMLOListElement>(null);
@@ -25,11 +26,11 @@ export default function Leaderboard() {
   useScrolled("leaders");
 
   const load = () => {
-    api<{ rows: Row[] }>(`/api/leaderboard?tab=${tab}&p=${p}`)
+    api<{ rows: Row[] }>(`/api/leaderboard?tab=${tab}&p=${p}&entry=${entry}`)
       .then((d) => { setRows(d.rows); setErr(""); })
       .catch((e) => setErr(e.message));
   };
-  useEffect(() => { if (loaded.current) load(); }, [tab, p]); // eslint-disable-line
+  useEffect(() => { if (loaded.current) load(); }, [tab, p, entry]); // eslint-disable-line
   useEffect(() => { if (rows && list.current) stag(Array.from(list.current.children).slice(0, 14)); }, [rows]);
   useOnShow("leaders", () => {
     if (!loaded.current) { loaded.current = true; load(); }
@@ -46,6 +47,10 @@ export default function Leaderboard() {
           { v: "ret", label: "Best returns" }, { v: "active", label: "Most active" },
           { v: "latest", label: "Latest filers" }, { v: "big", label: "Biggest trades" }]} />
         <Seg label="Period" value={p} onChange={setP} options={[{ v: "3M", label: "3M" }, { v: "1Y", label: "1Y" }]} />
+        {tab !== "latest" && tab !== "big" && (
+          <Seg label="Returns from" value={entry} onChange={setEntry}
+            options={[{ v: "trade", label: "Trade date" }, { v: "disc", label: "Disclosure date" }]} />
+        )}
         {err && <p className="x-err" role="alert">{err}</p>}
         <div className="x-lb">
           <div className="x-lb-head" aria-hidden="true">
@@ -74,7 +79,7 @@ export default function Leaderboard() {
               })}
           </ol>
         </div>
-        <Footer note={`Returns are estimates from disclosed ranges: a simulated portfolio built from each member's disclosed buys and sells (amount-range midpoints), over the last ${p === "3M" ? "3 months" : "year"}. Only members holding something in that window are ranked.`} />
+        <Footer note={`Returns are estimates from disclosed ranges: a simulated portfolio built from each member's disclosed buys and sells (amount-range midpoints), over the last ${p === "3M" ? "3 months" : "year"}, entering each trade on its ${entry === "disc" ? "disclosure date, the earliest a follower could copy it" : "trade date, as the member did"}. Only members holding something in that window are ranked.`} />
       </div>
     </section>
   );

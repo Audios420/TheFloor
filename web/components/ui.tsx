@@ -135,6 +135,12 @@ export function TradeCard({ r, note }: { r: Trade; note?: string }) {
           {r.chg !== null && r.chg !== undefined && (
             <p className={"x-meta " + (r.chg >= 0 ? "x-up" : "x-down")}>{pct(r.chg)} since trade</p>
           )}
+          {r.chg_disc !== null && r.chg_disc !== undefined && (
+            <p className={"x-meta " + (r.chg_disc >= 0 ? "x-up" : "x-down")}
+              title={r.spy_disc != null ? `S&P 500 ${pct(r.spy_disc)} over the same days` : undefined}>
+              {pct(r.chg_disc)} since disclosed{r.spy_disc != null ? ` · S&P ${pct(r.spy_disc)}` : ""}
+            </p>
+          )}
         </div>
       </div>
       <div className="x-dates">

@@ -113,6 +113,18 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     `next build`, applies `schema.sql` twice to a fresh Postgres 16 (every start re-runs it, so it must stay idempotent),
     and runs all worker tests, the OCR ones included (Tesseract installed in CI). Merge only when the check is green.
 
+21. **Returns from the disclosure date** (what a follower could have earned), next to returns from the trade date:
+    - Stored on each trade by the worker (`floor/returns.py`): `chg_trade` (% since trade date), `chg_disc` (% since the first
+      close on/after the disclosure date) and `spy_disc` (SPY over the same days). Refreshed after every price update and at
+      worker start, so pages read a column instead of two price lookups per trade.
+    - Trade cards show both lines ("since trade" and "since disclosed · S&P"). Member history shows both.
+    - Feed sorts: Best/Worst % since disclosed (new default meaning of `gain`/`loss`), plus Best/Worst % since trade (`gain_trade`/`loss_trade`).
+    - Leaderboard: "Returns from Trade date | Disclosure date" toggle (`/api/leaderboard?entry=disc`), from the member simulation
+      entering on disclosure dates (`member_stats.est_return_disc`, `spy_return_disc`). The worker recomputes stats once at start
+      when `STATS_VERSION` in `cli.py` changes.
+    - MCP `latest_trades` returns `pct_since_disclosure` and `spy_since_disclosure`; `analyze_member` trades carry `chg_disc`.
+    - Worker tests that need Postgres use `TEST_DATABASE_URL` (`tests/conftest.py`); CI sets it, locally they're skipped without it.
+
 ## Pending: scanned-filing backlog (running through the regular syncs)
 
 Paused 2026-12-13 16:58 UTC at 121 of 235 filings (6,026 OCR trades, 42% with a ticker). Since change 15 (History) each

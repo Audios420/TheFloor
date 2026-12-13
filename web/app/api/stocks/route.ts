@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { one, q } from "@/lib/db";
-import { CHG_SQL, PRICE_JOINS, TRADE_COLS } from "@/lib/sql";
+import { CHG_SQL, TRADE_COLS } from "@/lib/sql";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,6 @@ export async function GET(req: NextRequest) {
     SELECT * FROM (
       SELECT DISTINCT ON (t.ticker) ${TRADE_COLS}, ${CHG_SQL}
       FROM trades t JOIN members m ON m.id = t.member_id LEFT JOIN securities s ON s.ticker = t.ticker
-      ${PRICE_JOINS}
       WHERE t.ticker IS NOT NULL AND t.disclosure_date >= current_date - 120
       ORDER BY t.ticker, t.disclosure_date DESC, t.id DESC
     ) x ORDER BY disclosure_date DESC, id DESC LIMIT 30`);
