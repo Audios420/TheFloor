@@ -1,11 +1,26 @@
 #!/usr/bin/env bash
 # Checks GitHub for new commits and redeploys TheFloor when there are any.
-# Run by the thefloor-autodeploy systemd timer every hour.
+# Run by the thefloor-autodeploy systemd timer every 20 minutes.
 # Logs: journalctl -u thefloor-autodeploy -n 50
 set -euo pipefail
 
 # Everything is inside main() so bash reads the whole script before running it.
 # That matters because "git merge" below can replace this very file.
+# Keeps the installed timer in step with deploy/thefloor-autodeploy.timer,
+# so a schedule change pushed to GitHub applies without touching the server.
+sync_timer() {
+  local src=deploy/thefloor-autodeploy.timer
+  local dst=/etc/systemd/system/thefloor-autodeploy.timer
+  cmp -s "$src" "$dst" && return 0
+  local s=""; [ "$(id -u)" -ne 0 ] && s="sudo -n"
+  if $s cp "$src" "$dst" && $s systemctl daemon-reload \
+     && $s systemctl restart --no-block thefloor-autodeploy.timer; then
+    echo "Updated the check schedule from $src."
+  else
+    echo "Couldn't update the check schedule (needs root). Run: bash deploy/install-autodeploy.sh"
+  fi
+}
+
 main() {
   cd "$(dirname "$(readlink -f "$0")")/.."
   local branch="${DEPLOY_BRANCH:-main}"
@@ -13,6 +28,8 @@ main() {
   # Only one deploy at a time.
   exec 9>/tmp/thefloor-autodeploy.lock
   flock -n 9 || { echo "Another deploy is already running."; exit 0; }
+
+  sync_timer
 
   git fetch --quiet origin "$branch"
   local here there

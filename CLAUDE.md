@@ -7,7 +7,7 @@ and `design/index.html` the approved mockup. Keep `thefloorprogress.md` updated 
 
 ## Shipping
 
-- Commits on `main` deploy automatically: the server checks GitHub every hour, pulls, and runs `docker compose up -d --build`.
+- Commits on `main` deploy automatically: the server checks GitHub every 20 minutes, pulls, and runs `docker compose up -d --build`.
   Push finished, checked work only. Branches and pull requests deploy once merged into `main`.
 - Never commit secrets. They live only in `.env` on the server; `.env.example` lists the names.
 
@@ -22,7 +22,7 @@ cd worker && pip install -r requirements.txt && pytest -q -m "not slow"   # pars
 
 - `web/` Next.js App Router: UI in `components/`, API routes in `app/api/`, MCP server `app/api/mcp` + OAuth in `app/oauth`, `app/.well-known`.
 - `worker/floor/` Python: House/Senate scrapers, prices, sync, OCR of scanned filings (`ocr.py`), analytics service, schema (`schema.sql`).
-- `deploy/` hourly auto-deploy (systemd timer). `caddy/` standalone proxy (not used on the server; the shared edge proxy is in /root/edge).
+- `deploy/` auto-deploy every 20 minutes (systemd timer). `caddy/` standalone proxy (not used on the server; the shared edge proxy is in /root/edge).
 
 ## Conventions
 
