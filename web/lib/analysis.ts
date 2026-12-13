@@ -1,6 +1,7 @@
 // Data and instructions for analysing one member's trades. Served by the MCP tool analyze_member, so the analysis runs in the
 // user's own Claude (claude.ai or Claude Code) with no API key or per-run cost in the app.
 import { analytics, q } from "./db";
+import { bullishBuy } from "./sql";
 
 export const ANALYSIS_GUIDE = `Write an analysis of this member of Congress and their disclosed stock trades, then list potential opportunities:
 tickers worth researching further because of what this member (and others in Congress) did. Sections:
@@ -17,6 +18,7 @@ Ground every statement in this data and cite specifics (tickers, dates, amounts,
 - Trades are disclosed up to 45 days late (sometimes later). A follower can only act from the disclosure date, so weigh how much a stock has
   already moved: "chg" is % from the first close on/after the trade date to the latest close, and "chg_disc" is % from the first close
   on/after the disclosure date (what a follower could have earned).
+- "option" marks option trades (call / put): a bought put is a bet against the stock. Options have no "chg" and aren't in the return estimates.
 - Trades with source "ocr" were read from scanned paper filings and may contain reading errors.
 - Spouse or dependent trades may not reflect the member's own decisions.
 - Describe committee overlap neutrally, without implying wrongdoing.
@@ -32,6 +34,7 @@ export async function memberAnalysisData(m: Member) {
     // Every ticker they traded, summarised (covers members with more trades than the recent list holds).
     q(`SELECT t.ticker, max(s.name) AS name, max(s.sector) AS sector,
               count(*) FILTER (WHERE t.type = 'buy') AS buys, count(*) FILTER (WHERE t.type = 'sell') AS sells,
+              count(*) FILTER (WHERE t.option_kind = 'call') AS call_trades, count(*) FILTER (WHERE t.option_kind = 'put') AS put_trades,
               sum(CASE WHEN t.type = 'buy' THEN (coalesce(t.amount_low,0) + coalesce(t.amount_high,0)) / 2 ELSE 0 END)::bigint AS buy_mid,
               sum(CASE WHEN t.type = 'sell' THEN (coalesce(t.amount_low,0) + coalesce(t.amount_high,0)) / 2 ELSE 0 END)::bigint AS sell_mid,
               min(t.trade_date) AS first, max(t.trade_date) AS last
@@ -43,10 +46,10 @@ export async function memberAnalysisData(m: Member) {
               (array_agg(DISTINCT m2.full_name || ' (' || coalesce(m2.party, '?') || ')'))[1:8] AS who,
               min(t.trade_date) AS member_first_buy, max(t.trade_date) AS member_last_buy
        FROM trades t
-       JOIN trades o ON o.ticker = t.ticker AND o.type = 'buy' AND o.member_id <> t.member_id
+       JOIN trades o ON o.ticker = t.ticker AND ${bullishBuy("o")} AND o.member_id <> t.member_id
                     AND o.trade_date BETWEEN t.trade_date - 30 AND t.trade_date + 30
        JOIN members m2 ON m2.id = o.member_id
-       WHERE t.member_id = $1 AND t.type = 'buy' AND t.ticker IS NOT NULL AND t.trade_date >= current_date - 365
+       WHERE t.member_id = $1 AND ${bullishBuy("t")} AND t.ticker IS NOT NULL AND t.trade_date >= current_date - 365
        GROUP BY t.ticker ORDER BY other_members DESC, max(t.trade_date) DESC LIMIT 15`, [m.id]),
   ]);
   const p = profile;
@@ -63,7 +66,7 @@ export async function memberAnalysisData(m: Member) {
     tickers,
     recent_trades: ((p?.history || []) as any[]).slice(0, 200).map((h) => ({
       ticker: h.ticker, asset: h.ticker ? undefined : h.asset, type: h.type, owner: h.owner, low: h.low, high: h.high,
-      traded: h.traded, disclosed: h.disclosed, lag: h.lag, chg: h.chg, chg_disc: h.chg_disc, source: h.source === "ocr" ? "ocr" : undefined,
+      traded: h.traded, disclosed: h.disclosed, lag: h.lag, chg: h.chg, chg_disc: h.chg_disc, option: h.option || undefined, source: h.source === "ocr" ? "ocr" : undefined,
     })),
   };
 }
@@ -73,13 +76,13 @@ export async function clusterBuys(minMembers: number, days: number, limit: numbe
   return q(`
     WITH recent AS (
       SELECT DISTINCT ticker FROM trades
-      WHERE type = 'buy' AND ticker IS NOT NULL AND disclosure_date >= current_date - $2::int
+      WHERE type = 'buy' AND option_kind IS DISTINCT FROM 'put' AND ticker IS NOT NULL AND disclosure_date >= current_date - $2::int
     ),
     anchor AS (  -- each recent buy anchors a 30-day window; keep the busiest window per ticker
       SELECT t.ticker, t.trade_date AS start, count(DISTINCT o.member_id) AS n
       FROM trades t JOIN recent r ON r.ticker = t.ticker
-      JOIN trades o ON o.ticker = t.ticker AND o.type = 'buy' AND o.trade_date BETWEEN t.trade_date AND t.trade_date + 30
-      WHERE t.type = 'buy' AND t.trade_date >= current_date - $2::int - 90
+      JOIN trades o ON o.ticker = t.ticker AND ${bullishBuy("o")} AND o.trade_date BETWEEN t.trade_date AND t.trade_date + 30
+      WHERE ${bullishBuy("t")} AND t.trade_date >= current_date - $2::int - 90
       GROUP BY t.ticker, t.trade_date
     ),
     best AS (SELECT DISTINCT ON (ticker) ticker, start, n FROM anchor WHERE n >= $1 ORDER BY ticker, n DESC, start DESC)
@@ -92,7 +95,7 @@ export async function clusterBuys(minMembers: number, days: number, limit: numbe
            min(t.trade_date) AS first_trade, max(t.trade_date) AS last_trade, max(t.disclosure_date) AS latest_disclosure,
            bool_or(t.source = 'ocr') AS includes_ocr
     FROM best b
-    JOIN trades t ON t.ticker = b.ticker AND t.type = 'buy' AND t.trade_date BETWEEN b.start AND b.start + 30
+    JOIN trades t ON t.ticker = b.ticker AND ${bullishBuy("t")} AND t.trade_date BETWEEN b.start AND b.start + 30
     JOIN members m ON m.id = t.member_id
     LEFT JOIN securities s ON s.ticker = b.ticker
     GROUP BY b.ticker

@@ -223,3 +223,12 @@ ALTER TABLE trades ADD COLUMN IF NOT EXISTS spy_disc  NUMERIC(12,2);  -- SPY % o
 -- Leaderboard, entering on disclosure dates instead of trade dates.
 ALTER TABLE member_stats ADD COLUMN IF NOT EXISTS est_return_disc DOUBLE PRECISION;
 ALTER TABLE member_stats ADD COLUMN IF NOT EXISTS spy_return_disc DOUBLE PRECISION;
+
+-- Options: 'call', 'put' or 'option' (kind unreadable); NULL for everything else. Kept out of stock simulations and
+-- stored returns, and a bought put never counts as a bullish buy (clusters, signals). Generated, so it's always current.
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS option_kind TEXT GENERATED ALWAYS AS (
+  CASE WHEN asset_type = 'Option' OR coalesce(description, '') ~* '\m(call|put)s?\s+options?\M' OR asset ~* '\m(call|put)s?\s+options?\M'
+       THEN CASE WHEN (coalesce(description, '') || ' ' || asset) ~* '\mputs?\M' THEN 'put'
+                 WHEN (coalesce(description, '') || ' ' || asset) ~* '\mcalls?\M' THEN 'call'
+                 ELSE 'option' END
+  END) STORED;

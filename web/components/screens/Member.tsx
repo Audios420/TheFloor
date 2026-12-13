@@ -148,7 +148,7 @@ export default function Member() {
                                 <button type="button" className="x-name" style={{ all: "unset", cursor: "pointer", display: "block", font: "var(--type-label)" }} onClick={() => nav.openStock(h.ticker!)}>
                                   {h.ticker} <span className="x-meta">{h.name || ""}</span></button>
                               ) : <span className="x-name" style={{ display: "block" }}>{h.asset}</span>}
-                              <span className="x-meta">Traded {day(h.traded)} · disclosed {day(h.disclosed)}{l.late ? <> · <span className="x-down">{l.text}</span></> : ""}{h.source === "ocr" ? " · scanned filing" : ""}</span>
+                              <span className="x-meta">Traded {day(h.traded)} · disclosed {day(h.disclosed)}{l.late ? <> · <span className="x-down">{l.text}</span></> : ""}{h.option ? ` · ${h.option === "option" ? "option" : h.option + " option"}` : ""}{h.source === "ocr" ? " · scanned filing" : ""}</span>
                             </span>
                             <span className="x-hist-amt">
                               <span className="x-meta">{range(h.low, h.high)}</span>

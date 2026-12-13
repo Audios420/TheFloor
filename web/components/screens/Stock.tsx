@@ -8,7 +8,9 @@ import { BuySellBars, Spark } from "../charts";
 import { Avatar, BellIcon, Chev, Footer, PartyTag, Seg, Skeleton, TopBar, partyAttr, useScrolled } from "../ui";
 import { setBackTitle, useNav } from "../nav";
 
-type T = MemberLite & { id: number; type: "buy" | "sell" | "exchange"; amount_low: number | null; amount_high: number | null; trade_date: string; disclosure_date: string | null; owner: string };
+type T = MemberLite & { id: number; type: "buy" | "sell" | "exchange"; amount_low: number | null; amount_high: number | null; trade_date: string; disclosure_date: string | null; owner: string; option_kind?: string | null };
+/** Shares or calls bought; a bought put is a bet against the stock, so it never counts as buying. */
+const isBuy = (t: T) => t.type === "buy" && t.option_kind !== "put";
 interface StockData { ticker: string; name: string; sector: string; industry: string | null; prices: { d: string; close: number }[]; trades: T[]; watching: boolean }
 type C = "all" | "Senate" | "House";
 
@@ -36,21 +38,21 @@ export default function Stock() {
     const since90 = new Date(); since90.setDate(since90.getDate() - 90);
     const tr = s.trades.filter((t) => c === "all" || t.chamber === c);
     const recent = tr.filter((t) => parseDay(t.trade_date) >= since90);
-    const buys = recent.filter((t) => t.type === "buy").length, sells = recent.filter((t) => t.type === "sell").length;
+    const buys = recent.filter(isBuy).length, sells = recent.filter((t) => t.type === "sell").length;
     // Monthly buys vs sells over the last 12 months.
     const now = new Date(), labels: string[] = [], b: number[] = [], se: number[] = [];
     for (let i = 11; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       labels.push(MONTHS[d.getMonth()]);
       const inMonth = tr.filter((t) => { const x = parseDay(t.trade_date); return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth(); });
-      b.push(inMonth.filter((t) => t.type === "buy").length);
+      b.push(inMonth.filter(isBuy).length);
       se.push(inMonth.filter((t) => t.type === "sell").length);
     }
     // Members buying: latest buy per member, last 90 days (or last 12 months if none).
-    const pool = (recent.some((t) => t.type === "buy") ? recent : tr).filter((t) => t.type === "buy");
+    const pool = (recent.some(isBuy) ? recent : tr).filter(isBuy);
     const seen = new Set<string>(), buyers: T[] = [];
     for (const t of pool) if (!seen.has(t.slug)) { seen.add(t.slug); buyers.push(t); }
-    return { buys, sells, labels, b, se, buyers, buyersRecent: recent.some((t) => t.type === "buy") };
+    return { buys, sells, labels, b, se, buyers, buyersRecent: recent.some(isBuy) };
   }, [s, c]);
 
   useEffect(() => { if (s && body.current) counts(body.current); }, [s]);

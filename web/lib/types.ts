@@ -24,6 +24,8 @@ export interface Trade extends MemberLite {
   source_url: string;
   /** "ocr" when the trade was read from a scanned paper filing (may contain reading errors). */
   source?: "efile" | "ocr";
+  /** Option trades: "call", "put", or "option" when the kind can't be read. */
+  option_kind?: "call" | "put" | "option" | null;
   /** % since the trade date (what the member got). */
   chg: number | null;
   /** % since the disclosure date (what a follower could get), and SPY over the same days. */
@@ -52,7 +54,7 @@ export interface Profile {
   overlap: { pct: number; n: number; total: number; sectors: string[] } | null;
   history: {
     id: number; ticker: string | null; asset: string; type: Trade["type"]; owner: string; low: number | null; high: number | null;
-    traded: string | null; disclosed: string | null; lag: number | null; url: string; chg: number | null; chg_disc?: number | null; name: string | null;
+    traded: string | null; disclosed: string | null; lag: number | null; url: string; chg: number | null; chg_disc?: number | null; option?: "call" | "put" | "option" | null; name: string | null;
     source?: "efile" | "ocr";
   }[];
   as_of: string | null;
