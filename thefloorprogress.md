@@ -104,6 +104,10 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - MCP prompts (`prompts/list`, shown in claude.ai's + menu for the connector): "Analyze a member of Congress", "What is Congress buying together?".
     - Member pages have **Analyze with Claude** (opens `https://claude.ai/new?q=<prompt naming the member's slug>`) and **Copy prompt**.
       The Floor Report connector must be enabled in that chat for the tools to run.
+19. Feed sorting: a "Sort by" menu under the filters (`/api/feed?sort=`): newest disclosed (default), newest trade date,
+    largest trade, best or worst % since trade, member's number of trades, member's 1-year return (est., from `member_stats`),
+    slowest to disclose. Member sorts group a member's trades together and add a line to each card with that stat.
+    The choice is remembered per device (localStorage `feed-sort`). Future-dated OCR trade dates don't jump to the top.
 
 ## Pending: scanned-filing backlog (running through the regular syncs)
 

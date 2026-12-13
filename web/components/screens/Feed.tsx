@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { Trade } from "@/lib/types";
-import { day } from "@/lib/format";
+import { day, pct } from "@/lib/format";
 import { G, ScrollTrigger, revealOnScroll, stag } from "@/lib/motion";
 import { Chips, Footer, Skeleton, TopBar, TradeCard, useScrolled } from "../ui";
 import { useNav, useOnShow } from "../nav";
@@ -13,9 +13,32 @@ const FILTERS = [
 ] as const;
 type F = (typeof FILTERS)[number]["v"];
 
+const SORTS = [
+  { v: "new", label: "Newest disclosed" },
+  { v: "traded", label: "Newest trade date" },
+  { v: "size", label: "Largest trade" },
+  { v: "gain", label: "Best % since trade" },
+  { v: "loss", label: "Worst % since trade" },
+  { v: "active", label: "Member's number of trades" },
+  { v: "roi", label: "Member's 1Y return (est.)" },
+  { v: "late", label: "Slowest to disclose" },
+] as const;
+type S = (typeof SORTS)[number]["v"];
+const SORT_KEY = "feed-sort";
+
+/** The extra line a card shows for sorts whose stat isn't already on the card. */
+function sortNote(sort: S, r: Trade): string | undefined {
+  if (sort === "active") return r.member_trades ? `${r.member_trades.toLocaleString()} disclosed trades by this member` : undefined;
+  if (sort === "roi") return r.member_ret !== null && r.member_ret !== undefined
+    ? `Member's 1-year return ${pct(r.member_ret)} (estimate from disclosed ranges)`
+    : "No 1-year return estimate for this member";
+  return undefined;
+}
+
 export default function Feed() {
   const nav = useNav();
   const [f, setF] = useState<F>("all");
+  const [sort, setSort] = useState<S>("new");
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<Trade[] | null>(null);
   const [more, setMore] = useState(false);
@@ -29,12 +52,19 @@ export default function Feed() {
   const reqId = useRef(0);
   useScrolled("feed");
 
+  // Remember the chosen sort on this device.
+  useEffect(() => {
+    const saved = localStorage.getItem(SORT_KEY);
+    if (saved && SORTS.some((o) => o.v === saved)) setSort(saved as S);
+  }, []);
+  const changeSort = (v: S) => { setSort(v); try { localStorage.setItem(SORT_KEY, v); } catch {} };
+
   const load = useCallback(async (reset: boolean, offset: number) => {
     if (loading.current && !reset) return;
     loading.current = true;
     const id = ++reqId.current;
     try {
-      const qs = new URLSearchParams({ f, q: query, offset: String(offset) });
+      const qs = new URLSearchParams({ f, sort, q: query, offset: String(offset) });
       const d = await api<{ trades: Trade[]; more: boolean; next: number }>("/api/feed?" + qs);
       if (id !== reqId.current) return;
       setErr("");
@@ -49,7 +79,7 @@ export default function Feed() {
     } finally {
       if (id === reqId.current) loading.current = false;
     }
-  }, [f, query]);
+  }, [f, sort, query]);
 
   // Debounced reload when the filter or search changes.
   useEffect(() => {
@@ -95,10 +125,16 @@ export default function Feed() {
         <input className="x-search" type="search" placeholder="Search member or ticker" aria-label="Search member or ticker"
           value={query} onChange={(e) => setQuery(e.target.value)} />
         <Chips options={FILTERS as any} value={f} onChange={(v) => setF(v as F)} label="Filter trades" />
+        <label className="x-sort">
+          <span>Sort by</span>
+          <select value={sort} onChange={(e) => changeSort(e.target.value as S)}>
+            {SORTS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+          </select>
+        </label>
         {err && <p className="x-err" role="alert">{err}</p>}
         <div className="x-h" style={{ gap: 10 }} ref={list}>
           {rows === null ? <Skeleton kind="card" n={4} /> :
-            rows.length ? rows.map((r) => <TradeCard key={r.id} r={r} />) :
+            rows.length ? rows.map((r) => <TradeCard key={r.id} r={r} note={sortNote(sort, r)} />) :
             <p className="x-empty">{status && !status.trades ? "No disclosures yet. The first sync is still running." : "No trades match."}</p>}
         </div>
         {more && <div ref={sentinel} className="x-more"><button className="x-btn" onClick={() => load(false, next)}>Load more</button></div>}

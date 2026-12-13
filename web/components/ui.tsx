@@ -105,7 +105,8 @@ export function TopBar({ title, back, brand }: { title: string; back?: boolean; 
   );
 }
 
-export function TradeCard({ r }: { r: Trade }) {
+/** `note` is an optional extra line under the dates, e.g. the stat the feed is sorted by. */
+export function TradeCard({ r, note }: { r: Trade; note?: string }) {
   const nav = useNav();
   const l = lagLabel(r.filing_lag_days);
   const cls = r.type === "buy" ? "buy" : "sell";
@@ -145,6 +146,7 @@ export function TradeCard({ r }: { r: Trade }) {
         )}
         <a className="x-src" href={r.source_url} target="_blank" rel="noopener noreferrer" style={{ marginLeft: "auto" }}>Filing ↗</a>
       </div>
+      {note && <p className="x-meta">{note}</p>}
     </article>
   );
 }
