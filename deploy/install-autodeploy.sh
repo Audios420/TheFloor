@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the timer that checks GitHub for updates every 2 minutes.
+# Installs the timer that checks GitHub for updates every hour.
 # Run once from the repo folder: bash deploy/install-autodeploy.sh
 set -euo pipefail
 dir="$(cd "$(dirname "$0")/.." && pwd)"

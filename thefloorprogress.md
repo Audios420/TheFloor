@@ -102,7 +102,7 @@ Handwritten forms and very faint scans mostly stay `paper`. Each filing's result
 
 - Email alerts: put SMTP settings in `.env` (code is ready; skipped for now on 2026-12-13)
 - Choose a stronger login password (the current one is short and guessable; the login allows 10 failed tries per 15 min per address)
-- Auto-deploy from GitHub: `deploy/` has a 2-minute systemd timer (added from another session). Not installed on this server yet: `bash deploy/install-autodeploy.sh`
+- Auto-deploy from GitHub: `deploy/` hourly systemd timer `thefloor-autodeploy`, installed 2026-12-13. It pulls `main` and runs `docker compose up -d --build` when GitHub has new commits. See `deploy/README.md`
 - Improve OCR on faint Senate scans and handwriting (bump `VERSION` in `ocr.py` so syncs re-read)
 
 ## Everyday commands

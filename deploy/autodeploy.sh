@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks GitHub for new commits and redeploys TheFloor when there are any.
-# Run by the thefloor-autodeploy systemd timer every 2 minutes.
+# Run by the thefloor-autodeploy systemd timer every hour.
 # Logs: journalctl -u thefloor-autodeploy -n 50
 set -euo pipefail
 

@@ -1,6 +1,6 @@
 # Auto-deploy
 
-The server checks GitHub every 2 minutes. When `main` has new commits, it pulls them
+The server checks GitHub every hour. When `main` has new commits, it pulls them
 and runs `docker compose up -d --build`.
 
 - See recent runs: `journalctl -u thefloor-autodeploy -n 50`
