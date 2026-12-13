@@ -109,6 +109,10 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     slowest to disclose. Member sorts group a member's trades together and add a line to each card with that stat.
     The choice is remembered per device (localStorage `feed-sort`). Future-dated OCR trade dates don't jump to the top.
 
+20. **CI on pull requests** (`.github/workflows/ci.yml`): every PR and push to `main` runs the web typecheck and
+    `next build`, applies `schema.sql` twice to a fresh Postgres 16 (every start re-runs it, so it must stay idempotent),
+    and runs all worker tests, the OCR ones included (Tesseract installed in CI). Merge only when the check is green.
+
 ## Pending: scanned-filing backlog (running through the regular syncs)
 
 Paused 2026-12-13 16:58 UTC at 121 of 235 filings (6,026 OCR trades, 42% with a ticker). Since change 15 (History) each

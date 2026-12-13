@@ -1,0 +1,66 @@
+# Checks every pull request (and every push to main) before auto-deploy picks it up.
+# Merge only when this is green: a failing build on main means the server keeps the old version.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web (typecheck + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  worker:
+    name: Worker (tests + schema)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: floor
+          POSTGRES_USER: floor
+          POSTGRES_PASSWORD: floor
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U floor -d floor"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://floor:floor@localhost:5432/floor
+      TEST_DATABASE_URL: postgresql://floor:floor@localhost:5432/floor
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: worker/requirements.txt
+      - name: OCR tools for the slow tests
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng poppler-utils
+      - run: pip install -r requirements.txt
+      - name: Schema applies cleanly, twice (every start re-runs it)
+        run: python -m floor.cli migrate && python -m floor.cli migrate
+      - run: pytest -q

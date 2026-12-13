@@ -13,6 +13,8 @@ and `design/index.html` the approved mockup. Keep `thefloorprogress.md` updated 
 
 ## Checks before pushing
 
+CI (`.github/workflows/ci.yml`) runs these on every pull request; merge only when it is green.
+
 ```bash
 cd web && npm ci && npx tsc --noEmit && npm run build          # web app (Next.js 15, React 19)
 cd worker && pip install -r requirements.txt && pytest -q -m "not slow"   # parsers; OCR tests (-m slow) need tesseract-ocr + poppler-utils
