@@ -81,22 +81,51 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
 - The stock page's monthly bar chart covers 12 months; the buy/sell tiles cover 90 days.
 - A paused mirror freezes its value rather than continuing to track positions.
 
-## Pending: scanned-filing backlog (decided 2026-12-13 to run it later)
+## Pending: scanned-filing backlog (PAUSED 2026-12-13 16:58 UTC, about half done)
 
-The OCR reader is deployed, but none of the 235 scanned filings (191 House, 44 Senate) have been read yet.
-`OCR_PER_SYNC=0` in `.env` keeps the 6-hourly sync from starting on them by itself.
+Started 14:33 UTC, paused at the user's request. Safe to resume: the run skips filings already read by this reader version
+(`filings.ocr_version = 1`), and the filing that was interrupted rolled back and will be read again.
 
-To run it (expect about an hour; it runs at low CPU priority, so Rekit isn't slowed):
+| At pause | Count |
+|---|---|
+| Filings read | 121 of 235 (House 72 with trades + 30 unreadable; Senate 18 with trades + 1 unreadable) |
+| Filings left | 114 |
+| Trades from OCR | 6,026 (House 5,322, Senate 704), 2,535 with a ticker (42%) |
+
+Leaderboard stats were refreshed after the pause, so these trades already show in the app with the "Scanned" tag.
+Pace was about 30–40 filings an hour; the biggest (40-page Khanna filings, ~500 trades each) take ~7 minutes.
+
+**Resume (on the server, in /root/floor-report):**
 
 ```bash
-docker compose exec -d worker python -m floor.cli ocr      # reads every unread scan, then refreshes stats
-docker compose logs -f worker | grep OCR                    # progress: "OCR House 9116425: OCR: 10 trades from 2/2 pages"
+docker compose exec -d worker python -m floor.cli ocr    # reads the remaining ~114, then refreshes stats
+docker compose exec -T db psql -U floor -d floor -Atc "SELECT count(*) FROM filings WHERE status IN ('paper','ocr') AND member_id IS NOT NULL AND ocr_version IS DISTINCT FROM 1"   # filings left
 ```
 
-Then set `OCR_PER_SYNC=40` in `.env` and run `docker compose up -d worker`, so new scans are read on each sync.
-Old trades found this way don't send alerts (alerts only fire for disclosures from the last 14 days).
+**After it finishes:**
+1. Set `OCR_PER_SYNC=40` in `.env`, then `docker compose up -d worker`, so each sync reads new scans (it is `0` now).
+2. Check the 40-page cap: `pdf_pages(max_pages=40)` in `worker/floor/ocr.py` drops later pages of longer filings (one Khanna filing had at least 40 pages).
+   Count affected filings and raise the cap if needed (then bump `VERSION` so they're re-read).
+3. Better ticker matching for OCR'd names: spelling slips ("HOLOINGS", "CMIN") defeat `name_key()` in `worker/floor/sync.py`, so only ~42% of
+   OCR trades have a ticker. A fuzzier match can re-run over stored `trades WHERE source='ocr' AND ticker IS NULL` with no re-scan.
+4. Report final numbers in History and remove this section.
+
 Expect typed forms and broker spreadsheets (McCaul, Khanna, Wied, Harshbarger, Fleischmann, Blumenthal) to read well.
 Handwritten forms and very faint scans mostly stay `paper`. Each filing's result is in `filings.ocr_note`.
+Old trades found by OCR don't send alerts (alerts only fire for disclosures from the last 14 days).
+
+## Working from the Claude phone app (decided 2026-12-13)
+
+From now on the user does **web app work in a Claude Code session started from the Claude iOS app**, which works on the GitHub repo
+`Audios420/TheFloor` and pushes finished patches there. The server's hourly auto-deploy picks up `main`.
+
+- A cloud session has the repo but **not the server**: no `.env`, no database, no Docker, no live data. It can edit code, typecheck the
+  web app (`cd web && npm ci && npx tsc --noEmit && npm run build`) and run the parser tests (`cd worker && pip install -r requirements.txt && pytest -q -m "not slow"`;
+  the OCR tests need `tesseract-ocr` and `poppler-utils`).
+- Only commits on **`main`** deploy. If the session pushes a branch or opens a pull request, merge it on GitHub to ship it.
+  It goes live within the hour (or run `systemctl start thefloor-autodeploy` on the server).
+- Server-only jobs still need a session on the server: the OCR backlog, `.env` changes, database queries, watching syncs.
+- After a deploy, check https://thefloor.rekit.tech; if a build fails, the old containers keep running (`journalctl -u thefloor-autodeploy -n 50`).
 
 ## Workflow: GitHub and auto-deploy
 

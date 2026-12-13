@@ -1,0 +1,32 @@
+# Floor Report (TheFloor)
+
+Private tracker for U.S. Congress members' stock trades (STOCK Act), live at https://thefloor.rekit.tech.
+
+**Read `thefloorprogress.md` first.** It has status, history, what's paused, known issues and next steps. `PROMPT.md` is the original spec
+and `design/index.html` the approved mockup. Keep `thefloorprogress.md` updated in the same commit as your change.
+
+## Shipping
+
+- Commits on `main` deploy automatically: the server checks GitHub every hour, pulls, and runs `docker compose up -d --build`.
+  Push finished, checked work only. Branches and pull requests deploy once merged into `main`.
+- Never commit secrets. They live only in `.env` on the server; `.env.example` lists the names.
+
+## Checks before pushing
+
+```bash
+cd web && npm ci && npx tsc --noEmit && npm run build          # web app (Next.js 15, React 19)
+cd worker && pip install -r requirements.txt && pytest -q -m "not slow"   # parsers; OCR tests (-m slow) need tesseract-ocr + poppler-utils
+```
+
+## Layout
+
+- `web/` Next.js App Router: UI in `components/`, API routes in `app/api/`, MCP server `app/api/mcp` + OAuth in `app/oauth`, `app/.well-known`.
+- `worker/floor/` Python: House/Senate scrapers, prices, sync, OCR of scanned filings (`ocr.py`), analytics service, schema (`schema.sql`).
+- `deploy/` hourly auto-deploy (systemd timer). `caddy/` standalone proxy (not used on the server; the shared edge proxy is in /root/edge).
+
+## Conventions
+
+- Every return or portfolio figure is labeled "estimates from disclosed ranges". Footer on every page:
+  "Data from public STOCK Act disclosures. Not investment advice."
+- Trades read by OCR have `source = 'ocr'` and show a "Scanned" tag; keep that visible wherever trades are listed.
+- Design: Apple-style dark UI (true black, #1C1C1E/#2C2C2E surfaces), GSAP motion, respect prefers-reduced-motion, 44px tap targets.
