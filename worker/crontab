@@ -1,0 +1,2 @@
+# Sync every 6 hours (container time zone: America/New_York)
+15 */6 * * * python -m floor.cli sync

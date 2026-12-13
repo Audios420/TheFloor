@@ -1,0 +1,61 @@
+export type Party = "D" | "R" | "I" | null;
+export type Chamber = "House" | "Senate";
+
+export interface MemberLite {
+  slug: string;
+  full_name: string;
+  party: Party;
+  state: string | null;
+  chamber: Chamber;
+}
+
+export interface Trade extends MemberLite {
+  id: number;
+  ticker: string | null;
+  asset: string;
+  company: string | null;
+  type: "buy" | "sell" | "exchange";
+  owner: string;
+  amount_low: number | null;
+  amount_high: number | null;
+  trade_date: string | null;
+  disclosure_date: string | null;
+  filing_lag_days: number | null;
+  source_url: string;
+  chg: number | null;
+}
+
+export interface Series { d: string[]; m: number[]; s: number[] }
+
+export interface Profile {
+  trades_12m: number;
+  trades_total: number;
+  avg_lag: number | null;
+  late_12m: number;
+  ret: Record<string, number | null>;
+  spy: Record<string, number | null>;
+  chart: Record<string, Series>;
+  holdings: { ticker: string; name: string; pct: number; sector: string }[];
+  sectors: [string, number][];
+  sector_basis: "holdings" | "trades" | null;
+  est_low: number | null;
+  est_high: number | null;
+  overlap: { pct: number; n: number; total: number; sectors: string[] } | null;
+  history: {
+    id: number; ticker: string | null; asset: string; type: Trade["type"]; owner: string; low: number | null; high: number | null;
+    traded: string | null; disclosed: string | null; lag: number | null; url: string; chg: number | null; name: string | null;
+  }[];
+  as_of: string | null;
+}
+
+export interface MemberDetail extends MemberLite {
+  id: number;
+  district: number | null;
+  in_office: boolean;
+  bioguide: string | null;
+  committees: { id: string; name: string; role: string | null; sectors: string[] }[];
+  following: boolean;
+  bell: boolean;
+  profile: Profile | null;
+  profile_error?: string;
+}

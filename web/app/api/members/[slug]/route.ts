@@ -1,0 +1,22 @@
+import { NextRequest, NextResponse } from "next/server";
+import { analytics, one, q, userId } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(_req: NextRequest, { params }: { params: { slug: string } }) {
+  const m = await one(`SELECT id, slug, bioguide, full_name, party, state, district, chamber, in_office FROM members WHERE slug = $1`, [params.slug]);
+  if (!m) return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  const uid = await userId();
+  const [committees, follow] = await Promise.all([
+    q(`SELECT c.id, c.name, mc.role, c.sectors FROM member_committees mc JOIN committees c ON c.id = mc.committee_id
+       WHERE mc.member_id = $1 ORDER BY (mc.role IS NULL), c.name`, [m.id]),
+    one(`SELECT bell FROM follows WHERE user_id = $1 AND member_id = $2`, [uid, m.id]),
+  ]);
+  let profile = null, profile_error: string | undefined;
+  try {
+    profile = await analytics(`/member/${m.id}`);
+  } catch (e) {
+    profile_error = String(e);
+  }
+  return NextResponse.json({ ...m, committees, following: !!follow, bell: !!follow?.bell, profile, profile_error });
+}

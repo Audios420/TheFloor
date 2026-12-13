@@ -1,0 +1,183 @@
+-- Floor Report schema. Idempotent: the worker applies it on every start.
+
+CREATE TABLE IF NOT EXISTS members (
+  id          SERIAL PRIMARY KEY,
+  bioguide    TEXT UNIQUE,                 -- null when a filer couldn't be matched to congress-legislators
+  slug        TEXT UNIQUE NOT NULL,
+  first_name  TEXT,
+  last_name   TEXT,
+  full_name   TEXT NOT NULL,
+  chamber     TEXT NOT NULL CHECK (chamber IN ('House', 'Senate')),
+  party       CHAR(1),                     -- D / R / I, null if unknown
+  state       CHAR(2),
+  district    INT,
+  in_office   BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS members_name_idx ON members (lower(full_name));
+
+CREATE TABLE IF NOT EXISTS committees (
+  id        TEXT PRIMARY KEY,              -- thomas_id, e.g. SSAS
+  name      TEXT NOT NULL,
+  chamber   TEXT NOT NULL,                 -- house / senate / joint
+  sectors   TEXT[] NOT NULL DEFAULT '{}'   -- sectors this committee oversees (our mapping)
+);
+
+CREATE TABLE IF NOT EXISTS member_committees (
+  member_id    INT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  committee_id TEXT NOT NULL REFERENCES committees(id) ON DELETE CASCADE,
+  role         TEXT,
+  PRIMARY KEY (member_id, committee_id)
+);
+
+CREATE TABLE IF NOT EXISTS filings (
+  id           SERIAL PRIMARY KEY,
+  chamber      TEXT NOT NULL CHECK (chamber IN ('House', 'Senate')),
+  source_id    TEXT NOT NULL,               -- House DocID or Senate report UUID
+  member_id    INT REFERENCES members(id) ON DELETE SET NULL,
+  filer_name   TEXT NOT NULL,
+  filing_date  DATE,
+  url          TEXT NOT NULL,
+  status       TEXT NOT NULL,               -- parsed / paper / empty / error
+  error        TEXT,
+  trade_count  INT NOT NULL DEFAULT 0,
+  parsed_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (chamber, source_id)
+);
+CREATE INDEX IF NOT EXISTS filings_status_idx ON filings (status);
+
+CREATE TABLE IF NOT EXISTS trades (
+  id               BIGSERIAL PRIMARY KEY,
+  filing_id        INT NOT NULL REFERENCES filings(id) ON DELETE CASCADE,
+  row_no           INT NOT NULL,
+  member_id        INT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  owner            TEXT NOT NULL,           -- Self / Spouse / Joint / Dependent
+  ticker           TEXT,                    -- normalized; null when the asset has no market ticker
+  asset            TEXT NOT NULL,
+  asset_type       TEXT,
+  type             TEXT NOT NULL CHECK (type IN ('buy', 'sell', 'exchange')),
+  amount_low       BIGINT,
+  amount_high      BIGINT,
+  trade_date       DATE,
+  disclosure_date  DATE,
+  filing_lag_days  INT,
+  description      TEXT,
+  source_url       TEXT NOT NULL,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (filing_id, row_no)
+);
+CREATE INDEX IF NOT EXISTS trades_disclosure_idx ON trades (disclosure_date DESC, id DESC);
+CREATE INDEX IF NOT EXISTS trades_member_idx ON trades (member_id, trade_date DESC);
+CREATE INDEX IF NOT EXISTS trades_ticker_idx ON trades (ticker, trade_date DESC);
+
+CREATE TABLE IF NOT EXISTS securities (
+  ticker      TEXT PRIMARY KEY,
+  name        TEXT,
+  sector      TEXT,                        -- our buckets: Technology, Defense, Energy, ...
+  industry    TEXT,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS prices (
+  ticker  TEXT NOT NULL,
+  d       DATE NOT NULL,
+  close   DOUBLE PRECISION NOT NULL,       -- split- and dividend-adjusted close
+  PRIMARY KEY (ticker, d)
+);
+
+CREATE TABLE IF NOT EXISTS price_meta (
+  ticker        TEXT PRIMARY KEY,
+  last_fetched  TIMESTAMPTZ,
+  status        TEXT,                      -- ok / missing / error
+  error         TEXT
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id        SERIAL PRIMARY KEY,
+  username  TEXT UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS follows (
+  user_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  member_id  INT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  bell       BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, member_id)
+);
+
+CREATE TABLE IF NOT EXISTS ticker_watches (
+  user_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  ticker     TEXT NOT NULL,
+  enabled    BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, ticker)
+);
+
+CREATE TABLE IF NOT EXISTS alert_rules (
+  user_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rule       TEXT NOT NULL CHECK (rule IN ('big_trade', 'committee_sector', 'late_filing')),
+  enabled    BOOLEAN NOT NULL DEFAULT FALSE,
+  threshold  BIGINT,
+  PRIMARY KEY (user_id, rule)
+);
+
+CREATE TABLE IF NOT EXISTS alert_settings (
+  user_id  INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  in_app   BOOLEAN NOT NULL DEFAULT TRUE,
+  email    BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id          BIGSERIAL PRIMARY KEY,
+  user_id     INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  trade_id    BIGINT REFERENCES trades(id) ON DELETE SET NULL,
+  kind        TEXT NOT NULL,               -- follow / ticker / big_trade / committee_sector / late_filing / test
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  read_at     TIMESTAMPTZ,
+  emailed_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS notifications_once ON notifications (user_id, trade_id, kind) WHERE trade_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications (user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS paper_portfolios (
+  id          SERIAL PRIMARY KEY,
+  user_id     INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  member_id   INT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  amount      NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+  start_date  DATE NOT NULL,
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  paused_at   DATE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Precomputed after each sync for the leaderboard (estimates from disclosed ranges).
+CREATE TABLE IF NOT EXISTS member_stats (
+  member_id     INT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  period        TEXT NOT NULL CHECK (period IN ('3M', '1Y')),
+  est_return    DOUBLE PRECISION,          -- simulated portfolio return over the period, %
+  spy_return    DOUBLE PRECISION,          -- SPY over the same period, %
+  trades        INT NOT NULL,
+  last_filed    DATE,
+  biggest_low   BIGINT,
+  biggest_high  BIGINT,
+  avg_lag       DOUBLE PRECISION,
+  computed_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (member_id, period)
+);
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id           SERIAL PRIMARY KEY,
+  kind         TEXT NOT NULL,
+  started_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at  TIMESTAMPTZ,
+  status       TEXT NOT NULL DEFAULT 'running',
+  stats        JSONB NOT NULL DEFAULT '{}'::jsonb,
+  error        TEXT
+);
+
+CREATE TABLE IF NOT EXISTS kv (
+  key    TEXT PRIMARY KEY,
+  value  JSONB NOT NULL
+);
