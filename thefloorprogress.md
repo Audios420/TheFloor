@@ -98,11 +98,27 @@ Old trades found this way don't send alerts (alerts only fire for disclosures fr
 Expect typed forms and broker spreadsheets (McCaul, Khanna, Wied, Harshbarger, Fleischmann, Blumenthal) to read well.
 Handwritten forms and very faint scans mostly stay `paper`. Each filing's result is in `filings.ocr_note`.
 
+## Workflow: GitHub and auto-deploy
+
+- Repo: private `Audios420/TheFloor`, branch `main`. This server pushes with its deploy key through the `github-floor` SSH alias.
+- Auto-deploy: the systemd timer `thefloor-autodeploy` (installed 2026-12-13) checks GitHub **every hour**. When `main` has new commits it
+  pulls them and runs `docker compose up -d --build`. Deploy now: `systemctl start thefloor-autodeploy`. Logs: `journalctl -u thefloor-autodeploy -n 50`.
+- **Commit and push every change made on the server**, including this file. Uncommitted edits to tracked files make auto-deploy skip
+  until they're committed or discarded. `.env` isn't tracked, so editing it is fine (then run `docker compose up -d`).
+- A change made on the server and deployed by hand still has to be pushed, or GitHub falls behind the live site.
+
+## Known issues
+
+- Portfolio screen: the "You, from disclosure dates" bar on a mirror is full and green even when the return is negative (seen on the
+  Pelosi mirror at −35.8%). Not fixed yet.
+- OCR misses some rows on faint Senate scans (e.g. one of the Blumenthal pages has very light grey rules) and on handwriting. Rows it
+  can't read confidently are dropped, never guessed.
+- `web/next-env.d.ts` is tracked but the `.gitignore` from GitHub ignores it; harmless.
+
 ## Possible next steps
 
 - Email alerts: put SMTP settings in `.env` (code is ready; skipped for now on 2026-12-13)
 - Choose a stronger login password (the current one is short and guessable; the login allows 10 failed tries per 15 min per address)
-- Auto-deploy from GitHub: `deploy/` hourly systemd timer `thefloor-autodeploy`, installed 2026-12-13. It pulls `main` and runs `docker compose up -d --build` when GitHub has new commits. See `deploy/README.md`
 - Improve OCR on faint Senate scans and handwriting (bump `VERSION` in `ocr.py` so syncs re-read)
 
 ## Everyday commands
