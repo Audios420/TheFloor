@@ -1,20 +1,14 @@
-// Login password stored in the database (set from the app), so it can change without editing the server's .env.
-// Until it's set, the login uses APP_PASSWORD from .env. Node only: not imported by middleware.
+// Login passwords stored in the database as scrypt hashes. The owner (APP_USERNAME) can set one from the app; until
+// then the owner's login uses APP_PASSWORD from .env. Other users always have a stored hash. Node only.
 import { randomBytes, scrypt as _scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { checkPassword } from "./auth";
-import { one, pool, userId } from "./db";
+import { checkPassword, ownerName } from "./auth";
+import { one, pool } from "./db";
+import { ensureUserColumns, findUser, isOwner } from "./users";
 
 const scrypt = promisify(_scrypt) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>;
 const N = 16384, R = 8, P = 1, LEN = 64;
 export const MIN_LENGTH = 12;
-
-let ready: Promise<unknown> | null = null;
-function ensureColumn() {
-  // The worker's schema adds it too; this covers a web deploy that lands first.
-  ready ??= pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT").catch((e) => { ready = null; throw e; });
-  return ready;
-}
 
 export async function hashPassword(pw: string): Promise<string> {
   const salt = randomBytes(16);
@@ -30,30 +24,39 @@ async function verifyHash(pw: string, stored: string): Promise<boolean> {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
-async function storedHash(): Promise<string | null> {
-  await ensureColumn();
-  const uid = await userId();
+// A hash of nothing in particular, checked against when the username doesn't exist, so that takes as long.
+let dummy: Promise<string> | null = null;
+
+async function storedHash(uid: number): Promise<string | null> {
+  await ensureUserColumns();
   const row = await one<{ password_hash: string | null }>("SELECT password_hash FROM users WHERE id = $1", [uid]);
   return row?.password_hash ?? null;
 }
 
-/** Username and password check for the login form. */
-export async function verifyLogin(user: string, pass: string): Promise<boolean> {
-  const stored = await storedHash();
-  if (!stored) return checkPassword(user, pass);
-  const okPass = await verifyHash(pass, stored); // always run it, so a wrong username takes as long
-  return okPass && user === (process.env.APP_USERNAME || "admin");
+/** Username and password check for the login form. Returns the account's username as stored, or null. */
+export async function verifyLogin(user: string, pass: string): Promise<string | null> {
+  const row = await findUser(user);
+  if (isOwner(user)) {
+    const owner = ownerName();
+    if (!row?.password_hash) return (await checkPassword(owner, pass)) ? owner : null;
+    return (await verifyHash(pass, row.password_hash)) ? owner : null;
+  }
+  if (!row?.password_hash) {
+    dummy ??= hashPassword(randomBytes(16).toString("hex"));
+    await verifyHash(pass, await dummy);
+    return null;
+  }
+  return (await verifyHash(pass, row.password_hash)) ? row.username : null;
 }
 
 /** Password alone (the user is already signed in), for the Change password form. */
-export async function verifyCurrent(pass: string): Promise<boolean> {
-  const stored = await storedHash();
+export async function verifyCurrent(uid: number, username: string, pass: string): Promise<boolean> {
+  const stored = await storedHash(uid);
   if (stored) return verifyHash(pass, stored);
-  return checkPassword(process.env.APP_USERNAME || "admin", pass);
+  return isOwner(username) && checkPassword(ownerName(), pass);
 }
 
-export async function setPassword(pass: string): Promise<void> {
-  await ensureColumn();
-  const uid = await userId();
+export async function setPassword(uid: number, pass: string): Promise<void> {
+  await ensureUserColumns();
   await pool.query("UPDATE users SET password_hash = $2 WHERE id = $1", [uid, await hashPassword(pass)]);
 }

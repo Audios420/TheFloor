@@ -5,8 +5,9 @@ _Last updated: 2026-12-13_
 Floor Report is a private, self-hosted tracker for stock trades disclosed by U.S. Senators and House members (STOCK Act).
 It's for personal use and costs $0: no paid APIs. The spec is `PROMPT.md`, and the approved design is `design/index.html`.
 
-**Live:** https://thefloor.rekit.tech (HTTPS, single login; username `Rekit`. The password is changed in the app, under Alerts → Change password,
-and stored hashed in `users.password_hash`. Until one is set there, `APP_PASSWORD` in `.env` is used)
+**Live:** https://thefloor.rekit.tech (HTTPS. Owner login: username `Rekit`. The password is changed in the app, under Alerts → Change password,
+and stored hashed in `users.password_hash`. Until one is set there, `APP_PASSWORD` in `.env` is used. The owner adds other logins under
+Alerts → Users; see History 25)
 **Code:** `/root/floor-report` on the VPS, branch `main`, pushed to private GitHub repo `Audios420/TheFloor` (remote `origin` = `github-floor:Audios420/TheFloor.git`, deploy key with write access)
 
 ## Status: deployed and syncing
@@ -156,7 +157,18 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - Fixed a crash with Reduce Motion on: GSAP's ScrollTrigger wasn't registered when motion was reduced, so the Feed's
       infinite scroll threw and the whole app showed "Application error" (`lib/motion.ts`).
 
-25. **Data health and backups:**
+25. **More than one login** (2026-12-13, for the owner's father, username `Tester`). The owner (`APP_USERNAME`) adds, removes and
+    resets other users under **Alerts → Users** (`/api/users`, owner only). Each user signs in with their own password (scrypt hash in
+    `users.password_hash`, at least 12 characters) and has their own follows, watches, alert rules, notifications and paper portfolios;
+    market data is shared. Other users can't see the owner's lists, manage users, or approve MCP/OAuth connectors (`/oauth/authorize`,
+    `/oauth/approve` are owner only); the MCP server always acts as the owner (`ownerId()` in `lib/db.ts`).
+    - The middleware now runs on the Node runtime (stable in Next 15.5) so it can check in Postgres that a non-owner user still exists:
+      removing a user signs them out at once. It sets `x-floor-user` from the verified cookie (and strips any sent by the browser);
+      `userId()` reads it. `/api/me` returns who is signed in.
+    - Usernames are matched ignoring case; the session stores the name as saved. New users get the same default alert rules as the owner.
+    - Email alerts are per user but go to the SMTP recipient in `.env`; email is off anyway (change 17).
+    - No password is in the repo: users are created from the app.
+26. **Data health and backups:**
     - `/api/status` returns `issues`, shown as a "Data health" banner on the Feed: no good sync for 13+ hours, last sync
       failed, prices over 5 days old, no backup in 50+ hours, or the latest GitHub update failed to build. The Feed footer
       shows the last sync, last backup and the running version (`GIT_SHA`, set by auto-deploy).
@@ -164,7 +176,7 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
       on the next check even with no new commits (`.deploy-failed`, gitignored); before, a failed build was never retried.
     - New `backup` service: nightly `pg_dump` into the `db-backups` volume, 14 days kept (`deploy/backup.sh`, README "Backups").
 
-26. **Committee sector, watchlist, CSV export:**
+27. **Committee sector, watchlist, CSV export:**
     - Trades whose stock's sector is overseen by one of the member's committees get a "Committee sector" tag (`committee_hit`,
       `COMMITTEE_HIT_SQL` in `web/lib/sql.ts`), a Feed filter chip, a `committee` unusual-trade reason on Signals, and a CSV column.
     - Stocks screen: "Your watchlist" (`/api/watchlist`): each watched ticker's latest disclosed trade, 90-day buys/sells,
@@ -172,10 +184,11 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - Feed "Export CSV" (`/api/feed/export`): the current filter, search and sort, up to 5,000 rows, estimates labelled,
       cells starting with = + - @ escaped so spreadsheets don't run them. The Feed query now lives in `web/lib/feed.ts`.
 
-27. **Security and House duplicates:**
-    - Changing the password now signs out every other device: session cookies carry a generation (`kv.session_gen`) that
-      the password change bumps; the device that changed it gets a fresh cookie. The middleware runs on the Node.js
-      runtime (stable in Next 15.5) so it can read it (cached 15 seconds, re-read when a cookie is newer).
+28. **Security and House duplicates:**
+    - Changing a password now signs out that user's other devices, and the owner resetting a user's password (Alerts → Users)
+      signs that user out everywhere: session cookies carry the user's generation (`users.session_gen`), which both bump;
+      the device that changed its own password gets a fresh cookie. The middleware (Node runtime since change 25) checks it
+      against the user's row on every request, for the owner too.
     - Login and Change password throttles (`web/lib/throttle.ts`) key on the LAST `X-Forwarded-For` entry (the one the
       edge proxy adds, which a client can't fake), and also cap all failures at 50 per 15 minutes.
     - Security headers on every response (`next.config.mjs`): frame-ancestors 'none' / X-Frame-Options DENY, nosniff,
@@ -229,7 +242,7 @@ push to GitHub or see the server, so:
 
 ## Known issues
 
-- Signed-in sessions made before change 27 stay valid until the first password change after it (they carry no generation, read as 0).
+- Signed-in sessions made before change 28 stay valid until that user's first password change after it (they carry no generation, read as 0).
 
 - OCR misses some rows on faint Senate scans (e.g. one of the Blumenthal pages has very light grey rules) and on handwriting. Rows it
   can't read confidently are dropped, never guessed.

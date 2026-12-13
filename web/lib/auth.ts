@@ -18,7 +18,7 @@ async function hmac(data: string): Promise<string> {
   return b64url(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
 }
 
-/** `gen` is the session generation (kv.session_gen); changing the password bumps it, which signs out other devices. */
+/** `gen` is the user's session generation (users.session_gen). A password change or reset bumps it, signing out older cookies. */
 export async function makeSession(user: string, gen = 0): Promise<string> {
   const payload = b64url(enc.encode(JSON.stringify({ u: user, g: gen, exp: Math.floor(Date.now() / 1000) + MAX_AGE })));
   return `${payload}.${await hmac(payload)}`;
@@ -31,16 +31,23 @@ function safeEqual(a: string, b: string): boolean {
   return r === 0;
 }
 
-export async function verifySession(token: string | undefined, gen = 0): Promise<boolean> {
-  if (!token) return false;
+/** The owner: the APP_USERNAME account. Only the owner manages other users and approves MCP connectors. */
+export function ownerName(): string {
+  return process.env.APP_USERNAME || "admin";
+}
+
+/** The cookie's username and session generation if it's genuine and not expired. The middleware checks both against Postgres. */
+export async function verifySession(token: string | undefined): Promise<{ user: string; gen: number } | null> {
+  if (!token) return null;
   const [payload, sig] = token.split(".");
-  if (!payload || !sig) return false;
-  if (!safeEqual(sig, await hmac(payload))) return false;
+  if (!payload || !sig) return null;
+  if (!safeEqual(sig, await hmac(payload))) return null;
   try {
     const json = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
-    return json.u === (process.env.APP_USERNAME || "admin") && json.exp > Date.now() / 1000 && (json.g ?? 0) === gen;
+    // Cookies from before session generations existed carry none: generation 0.
+    return typeof json.u === "string" && json.exp > Date.now() / 1000 ? { user: json.u, gen: Number(json.g ?? 0) || 0 } : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
