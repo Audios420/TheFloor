@@ -94,6 +94,18 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     like the login. The scrypt hash is stored in `users.password_hash` and replaces `APP_PASSWORD` once set. Sessions already
     signed in stay signed in (the cookie isn't tied to the password); use Sign out on other devices.
 17. Email alerts: the user decided not to use them (2026-12-13). The code stays, off while `SMTP_HOST` is empty.
+18. **AI analysis** of each member (PR from branch `claude/project-thread-8m7d5n`). Member pages have an "AI analysis" card with an
+    Analyze button. It sends the member's committees, the analytics estimates (returns vs S&P 500, holdings, sectors, committee
+    overlap, filing lag), a per-ticker summary of every trade, the 200 most recent trades, and **cluster buys** (other members buying
+    the same ticker within 30 days, last 12 months) to Claude (`claude-opus-5-5`, adaptive thinking, effort high, JSON output; server-side
+    refusal fallback `fallbacks: "default"`). It returns a summary, trading style, track record, signals, 0-5 "potential opportunities
+    to research" with conviction and risks, and caveats. Code: `web/lib/ai.ts`, `web/app/api/members/[slug]/analysis`, `web/components/AiAnalysis.tsx`.
+    - **Cached** in `member_analyses` (one row per member). Viewing is free; a run only happens on Analyze/Refresh, and the card says how many
+      trades were disclosed since. A second tap while one runs waits for the same run.
+    - **API key**: pasted in the app under Alerts → AI analysis (`/api/ai-key`), checked with a free model lookup, then stored in `kv`
+      (`anthropic_api_key`) encrypted with AES-256-GCM using a key derived from `SESSION_SECRET` (changing that secret means pasting the key
+      again). `ANTHROPIC_API_KEY` in `.env` also works; a key saved in the app wins. Billed to the user's Anthropic account, usually well under $1 a run.
+    - The card and the prompt say it's AI-generated, estimates from disclosed ranges, and not investment advice.
 
 ## Pending: scanned-filing backlog (running through the regular syncs)
 

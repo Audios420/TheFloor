@@ -215,3 +215,12 @@ ALTER TABLE trades ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'efile'
 ALTER TABLE filings ADD COLUMN IF NOT EXISTS ocr_version INT;   -- reader version that last processed a paper filing
 ALTER TABLE filings ADD COLUMN IF NOT EXISTS ocr_note TEXT;     -- what OCR found, e.g. "OCR: 10 trades from 2/2 pages"
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;  -- set from the app's Change password form; overrides APP_PASSWORD
+
+-- AI analyses of a member's trades (Claude), cached until the user taps Refresh. The web app creates it too.
+CREATE TABLE IF NOT EXISTS member_analyses (
+  member_id    INT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+  model        TEXT NOT NULL,
+  analysis     JSONB NOT NULL,
+  trades_seen  INT NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -6,6 +6,7 @@ import { day, fullName, lagLabel, lastName, monthLabel, pct, range, shortMoney, 
 import { counts, stag } from "@/lib/motion";
 import { LineVsSpy } from "../charts";
 import Donut from "../Donut";
+import AiAnalysis from "../AiAnalysis";
 import { Avatar, BellIcon, Footer, PartyTag, Seg, Skeleton, TopBar, partyAttr, useScrolled } from "../ui";
 import { setBackTitle, useNav } from "../nav";
 
@@ -133,6 +134,7 @@ export default function Member() {
                     <p>{p.overlap.pct}% of stock trades are in sectors their committees oversee ({p.overlap.sectors.join(", ")}).</p>
                   </div>
                 )}
+                <AiAnalysis slug={m.slug} last={last} />
                 <div className="x-card">
                   <p className="x-h3">Trade history</p>
                   {p.history.length ? (
@@ -161,6 +163,7 @@ export default function Member() {
                 </div>
               </>
             )}
+            {!p && <AiAnalysis slug={m.slug} last={last} />}
             <div className="x-h" style={{ gap: 8 }}>
               <button type="button" className="x-btn x-btn--solid x-btn--wide"
                 onClick={() => { nav.setMirrorDraft({ slug: m.slug, name: fullName(m) }); nav.switchTab("paper"); }}>
