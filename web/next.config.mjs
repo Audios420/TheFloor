@@ -2,6 +2,6 @@
 const nextConfig = {
   output: "standalone",
   poweredByHeader: false,
-  experimental: { serverComponentsExternalPackages: ["pg"] },
+  serverExternalPackages: ["pg"],
 };
 export default nextConfig;

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import type React from "react";
 import { G, stag } from "@/lib/motion";
 import { NavProvider, TABS, useNav, type TabId } from "./nav";
 import Feed from "./screens/Feed";
@@ -10,7 +11,7 @@ import Portfolio from "./screens/Portfolio";
 import Member from "./screens/Member";
 import Stock from "./screens/Stock";
 
-const ICONS: Record<TabId, JSX.Element> = {
+const ICONS: Record<TabId, React.JSX.Element> = {
   feed: <path d="M4 6h16M4 12h16M4 18h10" />,
   leaders: <path d="M6 21V11M12 21V4M18 21v-7" />,
   stocks: <><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></>,

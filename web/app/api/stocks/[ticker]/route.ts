@@ -3,8 +3,8 @@ import { one, q, userId } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: NextRequest, { params }: { params: { ticker: string } }) {
-  const ticker = params.ticker.toUpperCase();
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ ticker: string }> }) {
+  const ticker = (await params).ticker.toUpperCase();
   const uid = await userId();
   const [sec, prices, trades, watch] = await Promise.all([
     one(`SELECT name, sector, industry FROM securities WHERE ticker = $1`, [ticker]),

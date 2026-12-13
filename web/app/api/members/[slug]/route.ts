@@ -3,8 +3,9 @@ import { analytics, one, q, userId } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: NextRequest, { params }: { params: { slug: string } }) {
-  const m = await one(`SELECT id, slug, bioguide, full_name, party, state, district, chamber, in_office FROM members WHERE slug = $1`, [params.slug]);
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const m = await one(`SELECT id, slug, bioguide, full_name, party, state, district, chamber, in_office FROM members WHERE slug = $1`, [slug]);
   if (!m) return NextResponse.json({ error: "Member not found" }, { status: 404 });
   const uid = await userId();
   const [committees, follow] = await Promise.all([
