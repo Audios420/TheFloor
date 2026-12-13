@@ -7,6 +7,7 @@ Unusual-trade flags, for buys (shares or calls, never a bought put) disclosed in
 * direct:         owned by the member themself (not spouse/dependent), a single stock (not a fund, ETF or option)
 * fast_filer:     disclosed within 10 days of the trade
 * top_trader:     the member is in the top 20% by shrunk 90-day score (floor/track.py, ranked members only)
+* committee:      the stock's sector is one a committee the member sits on oversees
 """
 from __future__ import annotations
 
@@ -39,7 +40,10 @@ flags AS (
          THEN 'first_position' END,
     CASE WHEN c.owner = 'Self' AND c.asset_type = 'Stock' AND c.option_kind IS NULL AND c.ticker IS NOT NULL THEN 'direct' END,
     CASE WHEN c.filing_lag_days IS NOT NULL AND c.filing_lag_days <= 10 THEN 'fast_filer' END,
-    CASE WHEN c.member_id IN (SELECT member_id FROM top) THEN 'top_trader' END
+    CASE WHEN c.member_id IN (SELECT member_id FROM top) THEN 'top_trader' END,
+    CASE WHEN EXISTS (SELECT 1 FROM securities s JOIN member_committees mc ON mc.member_id = c.member_id
+                      JOIN committees cm ON cm.id = mc.committee_id
+                      WHERE s.ticker = c.ticker AND s.sector IS NOT NULL AND s.sector = ANY(cm.sectors)) THEN 'committee' END
   ]::text[], NULL) AS reasons
   FROM cand c
   LEFT JOIN LATERAL (
