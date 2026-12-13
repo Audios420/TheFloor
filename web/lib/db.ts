@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { Pool, types } from "pg";
 
 // DATE columns come back as "YYYY-MM-DD" strings, not JS Dates shifted by the server time zone.
@@ -21,8 +22,8 @@ export async function one<T = any>(text: string, params: unknown[] = []): Promis
 }
 
 let uid: number | null = null;
-/** The single app user (created by the worker from APP_USERNAME). */
-export async function userId(): Promise<number> {
+/** The owner's user id (APP_USERNAME, also created by the worker). MCP clients act as the owner. */
+export async function ownerId(): Promise<number> {
   if (uid) return uid;
   const name = process.env.APP_USERNAME || "admin";
   await pool.query("INSERT INTO users (username) VALUES ($1) ON CONFLICT (username) DO NOTHING", [name]);
@@ -30,6 +31,17 @@ export async function userId(): Promise<number> {
   uid = r!.id;
   await pool.query("INSERT INTO alert_settings (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [uid]);
   return uid;
+}
+
+/** The signed-in user's id, from the header the middleware sets after checking the session cookie. */
+export async function userId(): Promise<number> {
+  const name = (await headers()).get("x-floor-user");
+  if (!name) throw new Error("Not signed in");
+  const owner = process.env.APP_USERNAME || "admin";
+  if (name.toLowerCase() === owner.toLowerCase()) return ownerId();
+  const r = await one<{ id: number }>("SELECT id FROM users WHERE username = $1", [name]);
+  if (!r) throw new Error("Not signed in");
+  return r.id;
 }
 
 export async function analytics<T = any>(path: string): Promise<T> {

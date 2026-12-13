@@ -1,5 +1,5 @@
 // Read-only MCP tools over the Floor Report database. Every estimate is labeled as such.
-import { analytics, one, q, userId } from "./db";
+import { analytics, one, ownerId, q } from "./db";
 import { CHG_SQL, TRADE_COLS } from "./sql";
 import { ANALYSIS_GUIDE, clusterBuys, memberAnalysisData } from "./analysis";
 import { MIN_RANKED, parseHorizon, trackRecords } from "./signals";
@@ -188,7 +188,7 @@ export const TOOLS: Tool[] = [
     description: "Your Floor Report alert notifications (newest first), plus followed members and watched tickers.",
     inputSchema: { type: "object", properties: { unread_only: { type: "boolean", default: false }, limit: { type: "integer", default: 20, maximum: 100 } } },
     run: async (a) => {
-      const uid = await userId();
+      const uid = await ownerId();
       const [notifications, follows, watches] = await Promise.all([
         q(`SELECT kind, title, body, created_at, read_at IS NOT NULL AS read FROM notifications WHERE user_id = $1 ${a.unread_only ? "AND read_at IS NULL" : ""}
            ORDER BY created_at DESC LIMIT $2`, [uid, clamp(a.limit, 1, 100, 20)]),
@@ -203,7 +203,7 @@ export const TOOLS: Tool[] = [
     description: "Your paper-trading mirrors: virtual amount, current simulated value and return from disclosure dates vs the member's return from trade dates.",
     inputSchema: { type: "object", properties: {} },
     run: async () => {
-      const uid = await userId();
+      const uid = await ownerId();
       const rows = await q(`SELECT p.id, p.amount, p.start_date, p.active, p.paused_at, m.id AS member_id, m.full_name, m.chamber
         FROM paper_portfolios p JOIN members m ON m.id = p.member_id WHERE p.user_id = $1 ORDER BY p.created_at DESC`, [uid]);
       const out = await Promise.all(rows.map(async (r) => {

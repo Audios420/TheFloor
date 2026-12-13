@@ -30,16 +30,22 @@ function safeEqual(a: string, b: string): boolean {
   return r === 0;
 }
 
-export async function verifySession(token: string | undefined): Promise<boolean> {
-  if (!token) return false;
+/** The owner: the APP_USERNAME account. Only the owner manages other users and approves MCP connectors. */
+export function ownerName(): string {
+  return process.env.APP_USERNAME || "admin";
+}
+
+/** The signed-in username if the cookie is genuine and not expired. The middleware also checks the user still exists. */
+export async function verifySession(token: string | undefined): Promise<string | null> {
+  if (!token) return null;
   const [payload, sig] = token.split(".");
-  if (!payload || !sig) return false;
-  if (!safeEqual(sig, await hmac(payload))) return false;
+  if (!payload || !sig) return null;
+  if (!safeEqual(sig, await hmac(payload))) return null;
   try {
     const json = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
-    return json.u === (process.env.APP_USERNAME || "admin") && json.exp > Date.now() / 1000;
+    return typeof json.u === "string" && json.exp > Date.now() / 1000 ? json.u : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
