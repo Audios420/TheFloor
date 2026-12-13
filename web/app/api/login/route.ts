@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { COOKIE, checkPassword, cookieMaxAge, makeSession } from "@/lib/auth";
+import { COOKIE, cookieMaxAge, makeSession } from "@/lib/auth";
+import { verifyLogin } from "@/lib/password";
 
 // Simple in-memory throttle: 10 failed attempts per IP per 15 minutes.
 const fails = new Map<string, { n: number; t: number }>();
@@ -12,7 +13,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Too many attempts. Try again in a few minutes." }, { status: 429 });
   }
   const body = await req.json().catch(() => ({}));
-  const ok = await checkPassword(String(body.username || ""), String(body.password || ""));
+  const ok = await verifyLogin(String(body.username || ""), String(body.password || ""));
   if (!ok) {
     const cur = f && Date.now() - f.t < WINDOW ? f : { n: 0, t: Date.now() };
     cur.n += 1;
