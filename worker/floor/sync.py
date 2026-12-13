@@ -8,6 +8,7 @@ import re
 import time
 import traceback
 from datetime import date, datetime, timedelta
+from difflib import SequenceMatcher, get_close_matches
 
 from . import alerts, analytics, house, legislators, ocr, prices, senate
 from .db import connect, kv_get, kv_set
@@ -156,18 +157,97 @@ def name_key(name: str) -> str:
     return "".join(w for w in t.split() if w not in NAME_STOP)
 
 
-def ticker_index(c) -> dict[str, str]:
-    """Normalized company name -> ticker, only where the name points at exactly one ticker."""
-    seen: dict[str, set[str]] = {}
-    for r in c.execute("""SELECT name, ticker FROM securities WHERE name IS NOT NULL
-                          UNION SELECT asset, ticker FROM trades WHERE ticker IS NOT NULL AND source = 'efile'"""):
-        k = name_key(r["name"])
-        if len(k) >= 4:
-            seen.setdefault(k, set()).add(r["ticker"])
-    return {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
+# Longer stop words that OCR often misspells ("HOLOINGS", "CMIN", "INCORPORATEO"); dropped from the loose key.
+_FUZZY_STOP = sorted(w for w in NAME_STOP if len(w) >= 3)
 
 
-def ocr_filing(c, s: PoliteSession, client: senate.SenateClient | None, f: dict, index: dict[str, str]) -> tuple[int, str]:
+def _stop_like(w: str) -> bool:
+    if w in NAME_STOP:
+        return True
+    if len(w) < 4:
+        return False
+    for s in _FUZZY_STOP:
+        if abs(len(s) - len(w)) <= 1 and SequenceMatcher(None, w, s).ratio() >= 0.85:
+            return True
+    return False
+
+
+def loose_key(name: str) -> str:
+    """name_key, but also drops misspelled stop words, so 'XYZ HOLOINGS CMIN' -> 'xyz'."""
+    t = re.sub(r"\(.*?\)", " ", name.lower())
+    t = re.sub(r"[^a-z0-9& ]+", " ", t)
+    return "".join(w for w in t.split() if not _stop_like(w))
+
+
+class TickerIndex:
+    """Company name -> ticker, only where a name points at exactly one ticker.
+
+    Exact match on name_key first. For OCR'd names it then tries the loose key, then a close spelling match
+    (one or two misread letters), and only when one ticker clearly wins."""
+
+    FUZZY_CUTOFF = 0.9
+    FUZZY_MIN_LEN = 6
+
+    def __init__(self, names: list[tuple[str, str]]):
+        exact: dict[str, set[str]] = {}
+        loose: dict[str, set[str]] = {}
+        for name, ticker in names:
+            k = name_key(name)
+            if len(k) >= 4:
+                exact.setdefault(k, set()).add(ticker)
+            lk = loose_key(name)
+            if len(lk) >= 4:
+                loose.setdefault(lk, set()).add(ticker)
+        self.exact = {k: next(iter(v)) for k, v in exact.items() if len(v) == 1}
+        self.loose = {k: next(iter(v)) for k, v in loose.items() if len(v) == 1}
+        self._ambiguous = {k for k, v in loose.items() if len(v) > 1}
+        self._keys = list(self.loose)
+
+    def get(self, name: str, fuzzy: bool = True) -> str | None:
+        hit = self.exact.get(name_key(name))
+        if hit or not fuzzy:
+            return hit
+        lk = loose_key(name)
+        if lk in self.loose:
+            return self.loose[lk]
+        if len(lk) < self.FUZZY_MIN_LEN or lk in self._ambiguous:
+            return None
+        scored = []
+        for k in get_close_matches(lk, self._keys, n=3, cutoff=self.FUZZY_CUTOFF):
+            scored.append((SequenceMatcher(None, lk, k).ratio(), self.loose[k]))
+        if not scored:
+            return None
+        best, ticker = scored[0]
+        # Two different tickers almost equally close: don't guess.
+        if any(t != ticker and best - r < 0.03 for r, t in scored[1:]):
+            return None
+        return ticker
+
+
+def ticker_index(c) -> TickerIndex:
+    rows = c.execute("""SELECT name, ticker FROM securities WHERE name IS NOT NULL
+                        UNION SELECT asset, ticker FROM trades WHERE ticker IS NOT NULL AND source = 'efile'""").fetchall()
+    return TickerIndex([(r["name"], r["ticker"]) for r in rows])
+
+
+# Bump when TickerIndex improves: the next sync re-matches stored OCR trades that still have no ticker (no re-scan).
+RETICK_VERSION = 1
+
+
+def retick_ocr(c, index: TickerIndex | None = None) -> int:
+    """Give tickers to stored OCR trades that have none, using the current matcher. Returns trades updated."""
+    index = index or ticker_index(c)
+    rows = c.execute("SELECT DISTINCT asset FROM trades WHERE source = 'ocr' AND ticker IS NULL").fetchall()
+    n = 0
+    for r in rows:
+        t = index.get(r["asset"])
+        if t:
+            n += c.execute("""UPDATE trades SET ticker = %s, asset_type = 'Stock'
+                              WHERE source = 'ocr' AND ticker IS NULL AND asset = %s""", (t, r["asset"])).rowcount
+    return n
+
+
+def ocr_filing(c, s: PoliteSession, client: senate.SenateClient | None, f: dict, index: TickerIndex) -> tuple[int, str]:
     """OCR one paper filing and store its trades. Returns (trades, note)."""
     if f["chamber"] == "House":
         r = s.get(f["url"])
@@ -177,7 +257,7 @@ def ocr_filing(c, s: PoliteSession, client: senate.SenateClient | None, f: dict,
         res = ocr.read_images(client.fetch_paper_images(f["url"]), "Senate", f["filing_date"])
     for t in res.trades:
         if not t["ticker"]:
-            t["ticker"] = index.get(name_key(t["asset"]))
+            t["ticker"] = index.get(t["asset"])
             if t["ticker"]:
                 t["asset_type"] = "Stock"
     note = res.summary()
@@ -190,10 +270,14 @@ def ocr_filing(c, s: PoliteSession, client: senate.SenateClient | None, f: dict,
 
 def ocr_pending(c, limit: int | None = None) -> dict:
     """OCR paper filings this reader version hasn't tried yet. New paper filings from each sync land here too."""
+    # Unread filings first. Filings an older reader already read are re-read only if that version is below
+    # ocr.FULL_REREAD_BELOW, or (version 1) if they hit its 40-page cap and may have lost later pages.
     todo = c.execute("""SELECT id, chamber, source_id, member_id, filing_date, url FROM filings
                         WHERE status IN ('paper', 'ocr') AND member_id IS NOT NULL
-                          AND ocr_version IS DISTINCT FROM %s
-                        ORDER BY filing_date DESC NULLS LAST LIMIT %s""", (ocr.VERSION, limit)).fetchall()
+                          AND (ocr_version IS NULL OR ocr_version < %(full)s
+                               OR (ocr_version = 1 AND ocr_note LIKE '%%/40 pages%%'))
+                        ORDER BY ocr_version IS NOT NULL, filing_date DESC NULLS LAST LIMIT %(limit)s""",
+                     {"full": ocr.FULL_REREAD_BELOW, "limit": limit}).fetchall()
     out = {"filings": 0, "trades": 0, "empty": 0, "errors": 0}
     if not todo:
         return out
@@ -265,6 +349,10 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
             per_sync = int(os.environ.get("OCR_PER_SYNC", "40") or 0)
             if per_sync > 0:
                 stats["ocr"] = ocr_pending(c, limit=per_sync)
+            if kv_get(c, "retick_version") != RETICK_VERSION:
+                stats["reticked"] = retick_ocr(c)
+                kv_set(c, "retick_version", RETICK_VERSION)
+                c.commit()
         except Exception as e:
             c.rollback()
             stats["errors"] += 1

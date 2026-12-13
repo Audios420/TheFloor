@@ -63,3 +63,4 @@ def test_read_date_rules():
 def test_name_key_matches_listing_names():
     assert name_key("Amazon.com, Inc. - Common Stock") == name_key("AMAZON COM INC CMN")
     assert name_key("PepsiCo, Inc. Common Stock") == name_key("PEPSICO INC")
+

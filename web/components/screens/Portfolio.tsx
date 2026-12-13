@@ -129,9 +129,9 @@ export default function Portfolio() {
                   </div>
                   <div className="x-vs">
                     <div className="x-row"><span className="x-meta x-grow">{lastName(p)}, from trade dates</span><b>{pct(p.sim.member_ret)}</b></div>
-                    <div className="x-bar x-bar--member"><i style={{ width: barW(p.sim.member_ret, p.sim.ret, true) }} /></div>
+                    <div className={"x-bar x-bar--member" + (p.sim.member_ret < 0 ? " x-bar--neg" : "")}><i style={{ width: barW(p.sim.member_ret, p.sim.ret, true) }} /></div>
                     <div className="x-row"><span className="x-meta x-grow">You, from disclosure dates</span><b className={p.sim.ret >= 0 ? "x-up" : "x-down"}>{pct(p.sim.ret)}</b></div>
-                    <div className="x-bar x-bar--you"><i style={{ width: barW(p.sim.member_ret, p.sim.ret, false) }} /></div>
+                    <div className={"x-bar x-bar--you" + (p.sim.ret < 0 ? " x-bar--neg" : "")}><i style={{ width: barW(p.sim.member_ret, p.sim.ret, false) }} /></div>
                     {p.sim.spy_ret !== null && <p className="x-meta">S&amp;P 500 over the same period: {pct(p.sim.spy_ret)}</p>}
                   </div>
                 </>

@@ -1,6 +1,7 @@
 from datetime import date
 
 from floor.legislators import Directory
+from floor.sync import TickerIndex
 
 
 def person(bid, first, last, terms, nickname=None):
@@ -36,3 +37,15 @@ def test_name_with_title_and_redistricting():
 def test_two_senators_same_last_name():
     assert D.match_senate("Scott", "Rick", "Scott, Rick (Senator)", date(2026, 12, 9)).bioguide == "S1"
     assert D.match_senate("Scott", "Timothy E", "Scott, Tim (Senator)", date(2026, 12, 9)).bioguide == "S2"
+
+
+def test_ticker_index_fuzzy_for_ocr_slips():
+    idx = TickerIndex([("Amazon.com, Inc. - Common Stock", "AMZN"), ("Berkshire Hathaway Inc.", "BRK.B"),
+                       ("Lockheed Martin Corporation", "LMT"), ("Marathon Oil Corp", "MRO"),
+                       ("Marathon Petroleum Corp", "MPC"), ("Visa Inc.", "V")])
+    assert idx.get("AMAZON COM INC CMN") == "AMZN"                 # exact, as before
+    assert idx.get("BERKSHIRE HATHAWAY HOLOINGS CMIN") == "BRK.B"  # misspelled stop words
+    assert idx.get("LOCKHEEO MARTIN CORP") == "LMT"                # one misread letter
+    assert idx.get("MARATHON CORP") is None                        # two candidates: don't guess
+    assert idx.get("VISTA OUTDOOR INC") is None                    # short names need an exact match
+    assert idx.get("LOCKHEEO MARTIN CORP", fuzzy=False) is None

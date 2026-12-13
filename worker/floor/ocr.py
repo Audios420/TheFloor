@@ -46,7 +46,11 @@ def _tess(fn, *a, **kw):
             return None
         raise
 
-VERSION = 1  # bump when the reader improves, and the next sync re-reads every paper filing
+VERSION = 2  # bump when the reader improves
+# Filings read by a version below this are all re-read. Version 2 only lifted the 40-page cap, so it re-reads
+# just the version-1 filings that hit that cap (see sync.ocr_pending). Set this to VERSION to re-read everything.
+FULL_REREAD_BELOW = 1
+MAX_PAGES = 150  # longest filings seen are 40+ pages of broker statements
 DPI = 300
 
 # Amount columns, left to right. House form: A–J, then K (spouse/child asset over $1M, not a range of its own).
@@ -79,7 +83,7 @@ class OcrResult:
 
 # ---------------------------------------------------------------- images
 
-def pdf_pages(pdf_bytes: bytes, max_pages: int = 40) -> list[np.ndarray]:
+def pdf_pages(pdf_bytes: bytes, max_pages: int = MAX_PAGES) -> list[np.ndarray]:
     from pdf2image import convert_from_bytes
     imgs = convert_from_bytes(pdf_bytes, dpi=DPI, grayscale=True, last_page=max_pages)
     return [np.array(i.convert("L")) for i in imgs]
