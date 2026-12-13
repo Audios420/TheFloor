@@ -215,6 +215,7 @@ ALTER TABLE trades ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'efile'
 ALTER TABLE filings ADD COLUMN IF NOT EXISTS ocr_version INT;   -- reader version that last processed a paper filing
 ALTER TABLE filings ADD COLUMN IF NOT EXISTS ocr_note TEXT;     -- what OCR found, e.g. "OCR: 10 trades from 2/2 pages"
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;  -- set from the app's Change password form; overrides APP_PASSWORD
+ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();  -- users added by the owner (Alerts → Users)
 
 -- Stored price moves per trade (floor/returns.py), refreshed after each price update.
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS chg_trade NUMERIC(12,2);  -- % since the trade date

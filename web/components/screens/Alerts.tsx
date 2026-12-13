@@ -165,6 +165,7 @@ export default function Alerts() {
           </>
         )}
         <ChangePassword />
+        <Users />
         <Footer />
       </div>
     </section>
@@ -204,6 +205,87 @@ function ChangePassword() {
       <div className="x-field"><label htmlFor="pw-again">New password again</label>
         <input id="pw-again" className="x-input" type="password" autoComplete="new-password" minLength={12} value={again} onChange={(e) => setAgain(e.target.value)} required /></div>
       <button className="x-btn x-btn--solid" disabled={busy}>{busy ? "Saving…" : "Change password"}</button>
+      {msg && <p className={msg.ok ? "x-muted" : "x-err"} role="status">{msg.text}</p>}
+    </form>
+  );
+}
+
+type UserRow = { id: number; username: string; created_at: string; owner: boolean };
+
+/** Owner only: other people who can sign in. Each has their own follows, alerts and portfolios. */
+function Users() {
+  const [me, setMe] = useState<{ username: string; owner: boolean } | null>(null);
+  const [users, setUsers] = useState<UserRow[]>([]);
+  const [name, setName] = useState("");
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const load = () => api<{ users: UserRow[] }>("/api/users").then((x) => setUsers(x.users)).catch((e) => setMsg({ ok: false, text: e.message }));
+  useEffect(() => {
+    api<{ username: string; owner: boolean }>("/api/me").then((x) => { setMe(x); if (x.owner) load(); }).catch(() => {});
+  }, []); // eslint-disable-line
+
+  if (!me) return null;
+  if (!me.owner) return <p className="x-muted">Signed in as {me.username}.</p>;
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api("/api/users", { json: { username: name.trim(), password: pw } });
+      setMsg({ ok: true, text: `Added ${name.trim()}. They can sign in now.` });
+      setName(""); setPw("");
+      load();
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function reset(u: UserRow) {
+    const next = window.prompt(`New password for ${u.username} (at least 12 characters)`);
+    if (!next) return;
+    try {
+      await api("/api/users", { method: "PATCH", json: { id: u.id, password: next } });
+      setMsg({ ok: true, text: `Changed ${u.username}'s password.` });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    }
+  }
+  async function remove(u: UserRow) {
+    if (!window.confirm(`Remove ${u.username}? Their follows, alerts and portfolios are deleted, and they're signed out.`)) return;
+    try {
+      await api(`/api/users?id=${u.id}`, { method: "DELETE" });
+      setMsg({ ok: true, text: `Removed ${u.username}.` });
+      load();
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    }
+  }
+
+  return (
+    <form className="x-card x-h" style={{ gap: 12 }} onSubmit={add}>
+      <p className="x-h3">Users</p>
+      <p className="x-muted">People you add sign in with their own password and get their own follows, alerts and portfolios.
+        They can&apos;t see or change yours, add users or connect Claude.</p>
+      <ul className="x-h" style={{ gap: 8, listStyle: "none", padding: 0, margin: 0 }}>
+        {users.map((u) => (
+          <li key={u.id} className="x-row" style={{ gap: 8, minHeight: 44 }}>
+            <span className="x-grow">{u.username}{u.owner && <span className="x-muted"> · you, owner</span>}</span>
+            {!u.owner && <>
+              <button type="button" className="x-btn" onClick={() => reset(u)}>Reset password</button>
+              <button type="button" className="x-btn" onClick={() => remove(u)}>Remove</button>
+            </>}
+          </li>
+        ))}
+      </ul>
+      <div className="x-field"><label htmlFor="nu-name">Username</label>
+        <input id="nu-name" className="x-input" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} required /></div>
+      <div className="x-field"><label htmlFor="nu-pw">Password (at least 12 characters)</label>
+        <input id="nu-pw" className="x-input" type="password" autoComplete="new-password" minLength={12} value={pw} onChange={(e) => setPw(e.target.value)} required /></div>
+      <button className="x-btn x-btn--solid" disabled={busy}>{busy ? "Adding…" : "Add user"}</button>
       {msg && <p className={msg.ok ? "x-muted" : "x-err"} role="status">{msg.text}</p>}
     </form>
   );

@@ -5,8 +5,9 @@ _Last updated: 2026-12-13_
 Floor Report is a private, self-hosted tracker for stock trades disclosed by U.S. Senators and House members (STOCK Act).
 It's for personal use and costs $0: no paid APIs. The spec is `PROMPT.md`, and the approved design is `design/index.html`.
 
-**Live:** https://thefloor.rekit.tech (HTTPS, single login; username `Rekit`. The password is changed in the app, under Alerts → Change password,
-and stored hashed in `users.password_hash`. Until one is set there, `APP_PASSWORD` in `.env` is used)
+**Live:** https://thefloor.rekit.tech (HTTPS. Owner login: username `Rekit`. The password is changed in the app, under Alerts → Change password,
+and stored hashed in `users.password_hash`. Until one is set there, `APP_PASSWORD` in `.env` is used. The owner adds other logins under
+Alerts → Users; see History 25)
 **Code:** `/root/floor-report` on the VPS, branch `main`, pushed to private GitHub repo `Audios420/TheFloor` (remote `origin` = `github-floor:Audios420/TheFloor.git`, deploy key with write access)
 
 ## Status: deployed and syncing
@@ -156,7 +157,18 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - Fixed a crash with Reduce Motion on: GSAP's ScrollTrigger wasn't registered when motion was reduced, so the Feed's
       infinite scroll threw and the whole app showed "Application error" (`lib/motion.ts`).
 
-25. **Data health and backups:**
+25. **More than one login** (2026-12-13, for the owner's father, username `Tester`). The owner (`APP_USERNAME`) adds, removes and
+    resets other users under **Alerts → Users** (`/api/users`, owner only). Each user signs in with their own password (scrypt hash in
+    `users.password_hash`, at least 12 characters) and has their own follows, watches, alert rules, notifications and paper portfolios;
+    market data is shared. Other users can't see the owner's lists, manage users, or approve MCP/OAuth connectors (`/oauth/authorize`,
+    `/oauth/approve` are owner only); the MCP server always acts as the owner (`ownerId()` in `lib/db.ts`).
+    - The middleware now runs on the Node runtime (stable in Next 15.5) so it can check in Postgres that a non-owner user still exists:
+      removing a user signs them out at once. It sets `x-floor-user` from the verified cookie (and strips any sent by the browser);
+      `userId()` reads it. `/api/me` returns who is signed in.
+    - Usernames are matched ignoring case; the session stores the name as saved. New users get the same default alert rules as the owner.
+    - Email alerts are per user but go to the SMTP recipient in `.env`; email is off anyway (change 17).
+    - No password is in the repo: users are created from the app.
+26. **Data health and backups:**
     - `/api/status` returns `issues`, shown as a "Data health" banner on the Feed: no good sync for 13+ hours, last sync
       failed, prices over 5 days old, no backup in 50+ hours, or the latest GitHub update failed to build. The Feed footer
       shows the last sync, last backup and the running version (`GIT_SHA`, set by auto-deploy).
