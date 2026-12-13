@@ -246,3 +246,10 @@ CREATE TABLE IF NOT EXISTS member_track_record (
   computed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (member_id, horizon)
 );
+
+-- Unusual-trade reasons for recent buys (floor/signals.py): size, first_position, direct, fast_filer, top_trader.
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS unusual TEXT[];
+-- Alert rules for signals (in-app): a new cluster buy, and a buy by a top trader.
+ALTER TABLE alert_rules DROP CONSTRAINT IF EXISTS alert_rules_rule_check;
+ALTER TABLE alert_rules ADD CONSTRAINT alert_rules_rule_check
+  CHECK (rule IN ('big_trade', 'committee_sector', 'late_filing', 'cluster', 'top_trader'));

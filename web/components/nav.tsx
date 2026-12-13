@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { G } from "@/lib/motion";
 
-export const TABS = ["feed", "leaders", "stocks", "alerts", "paper"] as const;
+export const TABS = ["feed", "signals", "leaders", "stocks", "alerts", "paper"] as const;
 export type TabId = (typeof TABS)[number];
 export type ScreenId = TabId | "member" | "stock";
 
@@ -42,7 +42,7 @@ export function useOnShow(id: ScreenId, fn: () => void) {
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement | null;
 const TITLES: Record<ScreenId, string> = {
-  feed: "Feed", leaders: "Leaderboard", stocks: "Stocks", alerts: "Alerts", paper: "Portfolio", member: "Member", stock: "Stock",
+  feed: "Feed", signals: "Signals", leaders: "Leaderboard", stocks: "Stocks", alerts: "Alerts", paper: "Portfolio", member: "Member", stock: "Stock",
 };
 
 export function NavProvider({ children }: { children: React.ReactNode }) {

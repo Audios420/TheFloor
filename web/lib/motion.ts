@@ -6,11 +6,12 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 let registered = false;
 export function G(): typeof gsap | null {
   if (typeof window === "undefined") return null;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+  // Register before the reduced-motion check: ScrollTrigger also drives the Feed's infinite scroll, which runs either way.
   if (!registered) {
     gsap.registerPlugin(ScrollTrigger);
     registered = true;
   }
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
   return gsap;
 }
 

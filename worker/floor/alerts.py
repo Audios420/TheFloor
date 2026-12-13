@@ -7,6 +7,7 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 
+from . import signals
 from .db import kv_get, kv_set
 
 log = logging.getLogger(__name__)
@@ -57,11 +58,13 @@ def generate(c, quiet: bool = False) -> int:
         LEFT JOIN securities s ON s.ticker = t.ticker
         WHERE t.id > %s AND t.disclosure_date >= current_date - 14 ORDER BY t.id""", (last,)).fetchall()
     made = 0
+    top = signals.top_trader_ids(c)
     for u in c.execute("SELECT id FROM users").fetchall():
         uid = u["id"]
         follows = {r["member_id"]: r["bell"] for r in c.execute("SELECT member_id, bell FROM follows WHERE user_id=%s", (uid,))}
         watches = {r["ticker"] for r in c.execute("SELECT ticker FROM ticker_watches WHERE user_id=%s AND enabled", (uid,))}
         rules = {r["rule"]: r for r in c.execute("SELECT * FROM alert_rules WHERE user_id=%s AND enabled", (uid,))}
+        clustered: set[str] = set()  # one cluster alert per ticker per run
         for t in trades:
             kinds = []
             if follows.get(t["member_id"]):
@@ -74,6 +77,17 @@ def generate(c, quiet: bool = False) -> int:
                 kinds.append(("committee_sector", f"{t['sector']} trade by a member whose committee oversees it"))
             if "late_filing" in rules and (t["filing_lag_days"] or 0) > (rules["late_filing"]["threshold"] or 45):
                 kinds.append(("late_filing", f"Filed {t['filing_lag_days'] - 45} days late"))
+            bullish = t["type"] == "buy" and t.get("option_kind") != "put" and t["ticker"]
+            if "top_trader" in rules and bullish and t["member_id"] in top:
+                kinds.append(("top_trader", "Buy by a top trader (top 20% by 90-day record when copied, est.)"))
+            if "cluster" in rules and bullish and t["trade_date"] and t["ticker"] not in clustered:
+                others = signals.cluster_members(c, t["ticker"], t["trade_date"], t["member_id"])
+                recent = c.execute("""SELECT 1 FROM notifications n JOIN trades x ON x.id = n.trade_id
+                                       WHERE n.user_id = %s AND n.kind = 'cluster' AND x.ticker = %s
+                                         AND n.created_at > now() - interval '30 days' LIMIT 1""", (uid, t["ticker"])).fetchone()
+                if others >= 2 and not recent:
+                    clustered.add(t["ticker"])
+                    kinds.append(("cluster", f"Cluster buy: {others + 1} members bought {t['ticker']} within 30 days"))
             for kind, why in kinds:
                 body = f"{why}. Traded {t['trade_date']}, disclosed {t['disclosure_date']}."
                 r = c.execute("""INSERT INTO notifications (user_id, trade_id, kind, title, body) VALUES (%s,%s,%s,%s,%s)
