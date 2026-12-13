@@ -122,7 +122,7 @@ push to GitHub or see the server, so:
 - The chat should hand back **whole files** (not diffs), each with its full path, so they can be pasted into GitHub's editor
   (github.com → file → ✏️ Edit → paste → Commit changes, directly to `main`). Several files = several commits, or upload them together.
 - Mention in the commit message what changed, and update `thefloorprogress.md` (History) in the same push.
-- Commits on `main` go live within the hour via auto-deploy (or run `systemctl start thefloor-autodeploy` on the server).
+- Commits on `main` go live within 20 minutes via auto-deploy (or run `systemctl start thefloor-autodeploy` on the server).
 - The chat can't typecheck or build. If a build fails, the old version keeps running; check `journalctl -u thefloor-autodeploy -n 50`
   in a session on the server, or ask that session to fix and push.
 - Server-only jobs still need a Claude Code session on the server: the OCR backlog, `.env` changes, database queries, checking builds.
@@ -130,8 +130,9 @@ push to GitHub or see the server, so:
 ## Workflow: GitHub and auto-deploy
 
 - Repo: private `Audios420/TheFloor`, branch `main`. This server pushes with its deploy key through the `github-floor` SSH alias.
-- Auto-deploy: the systemd timer `thefloor-autodeploy` (installed 2026-12-13) checks GitHub **every hour**. When `main` has new commits it
+- Auto-deploy: the systemd timer `thefloor-autodeploy` (installed 2026-12-13) checks GitHub **every 20 minutes** (was hourly until 2026-12-13). When `main` has new commits it
   pulls them and runs `docker compose up -d --build`. Deploy now: `systemctl start thefloor-autodeploy`. Logs: `journalctl -u thefloor-autodeploy -n 50`.
+  Each run also copies `deploy/thefloor-autodeploy.timer` into systemd if it changed, so the schedule is edited on GitHub.
 - **Commit and push every change made on the server**, including this file. Uncommitted edits to tracked files make auto-deploy skip
   until they're committed or discarded. `.env` isn't tracked, so editing it is fine (then run `docker compose up -d`).
 - A change made on the server and deployed by hand still has to be pushed, or GitHub falls behind the live site.
