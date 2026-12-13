@@ -1,7 +1,9 @@
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TZ=America/New_York
+# tesseract + poppler: OCR for scanned paper filings (floor/ocr.py)
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates tzdata \
+    tesseract-ocr tesseract-ocr-eng poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 
 # supercronic: cron for containers (keeps env vars, logs to stdout)

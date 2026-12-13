@@ -10,7 +10,7 @@ interface Tool {
   run: (a: any) => Promise<unknown>;
 }
 
-const NOTE = "Estimates from disclosed ranges. Data from public STOCK Act disclosures. Not investment advice.";
+const NOTE = "Estimates from disclosed ranges. Trades with source \"ocr\" were read by OCR from scanned paper filings and may contain reading errors. Data from public STOCK Act disclosures. Not investment advice.";
 const clamp = (n: unknown, lo: number, hi: number, d: number) => Math.min(hi, Math.max(lo, Number.isFinite(Number(n)) ? Number(n) : d));
 
 async function findMember(name: string) {

@@ -102,7 +102,7 @@ export default function Feed() {
             <p className="x-empty">{status && !status.trades ? "No disclosures yet. The first sync is still running." : "No trades match."}</p>}
         </div>
         {more && <div ref={sentinel} className="x-more"><button className="x-btn" onClick={() => load(false, next)}>Load more</button></div>}
-        <Footer note={status ? `${(status.trades || 0).toLocaleString()} trades from ${(status.filings || 0).toLocaleString()} filings. ${status.paper || 0} scanned paper filings skipped. "% since trade" uses adjusted daily closes.` : undefined} />
+        <Footer note={status ? `${(status.trades || 0).toLocaleString()} trades from ${(status.filings || 0).toLocaleString()} filings. ${status.scanned_trades ? `${status.scanned_trades.toLocaleString()} trades read by OCR from ${status.scanned} scanned paper filings (tagged "Scanned"); ` : ""}${status.paper || 0} scanned filings unreadable or empty. "% since trade" uses adjusted daily closes.` : undefined} />
       </div>
     </section>
   );

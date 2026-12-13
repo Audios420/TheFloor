@@ -22,6 +22,8 @@ export interface Trade extends MemberLite {
   disclosure_date: string | null;
   filing_lag_days: number | null;
   source_url: string;
+  /** "ocr" when the trade was read from a scanned paper filing (may contain reading errors). */
+  source?: "efile" | "ocr";
   chg: number | null;
 }
 
@@ -44,6 +46,7 @@ export interface Profile {
   history: {
     id: number; ticker: string | null; asset: string; type: Trade["type"]; owner: string; low: number | null; high: number | null;
     traded: string | null; disclosed: string | null; lag: number | null; url: string; chg: number | null; name: string | null;
+    source?: "efile" | "ocr";
   }[];
   as_of: string | null;
 }

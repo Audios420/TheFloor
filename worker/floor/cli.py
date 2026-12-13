@@ -6,6 +6,7 @@
   cron        apply the schema, run a sync if the database is empty, then run the crontab (every 6 hours)
   serve       analytics HTTP service for the web app (internal network only)
   stats       recompute leaderboard stats only
+  ocr         OCR every scanned paper filing the current reader hasn't read yet (then refresh stats)
 """
 from __future__ import annotations
 
@@ -30,6 +31,13 @@ def main(argv: list[str]) -> None:
         from .analytics import compute_member_stats
         with db.conn() as c:
             print(compute_member_stats(c), "members")
+    elif cmd == "ocr":
+        db.migrate()
+        from .analytics import compute_member_stats
+        from .sync import ocr_pending
+        with db.conn() as c:
+            print(ocr_pending(c))
+            print(compute_member_stats(c), "members' stats refreshed")
     elif cmd == "cron":
         db.migrate()
         with db.conn() as c:

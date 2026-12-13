@@ -38,7 +38,8 @@ def title_for(t: dict) -> str:
 
 
 def generate(c, quiet: bool = False) -> int:
-    """Create notifications for trades added since the last run. quiet=True just moves the bookmark (backfill)."""
+    """Create notifications for trades added since the last run. quiet=True just moves the bookmark (backfill).
+    Only trades disclosed in the last 14 days alert, so re-reading old filings (OCR, re-syncs) stays quiet."""
     last = kv_get(c, "alerts_last_trade_id", 0) or 0
     max_id = c.execute("SELECT coalesce(max(id), 0) AS m FROM trades").fetchone()["m"]
     if quiet or last == 0:
@@ -50,7 +51,7 @@ def generate(c, quiet: bool = False) -> int:
                        WHERE mc.member_id = t.member_id AND s.sector = ANY(cm.sectors)) AS committee_hit
         FROM trades t JOIN members m ON m.id = t.member_id
         LEFT JOIN securities s ON s.ticker = t.ticker
-        WHERE t.id > %s ORDER BY t.id""", (last,)).fetchall()
+        WHERE t.id > %s AND t.disclosure_date >= current_date - 14 ORDER BY t.id""", (last,)).fetchall()
     made = 0
     for u in c.execute("SELECT id FROM users").fetchall():
         uid = u["id"]

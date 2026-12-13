@@ -4,11 +4,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 import traceback
 from datetime import date, datetime, timedelta
 
-from . import alerts, analytics, house, legislators, prices, senate
+from . import alerts, analytics, house, legislators, ocr, prices, senate
 from .db import connect, kv_get, kv_set
 from .net import PoliteSession
 
@@ -26,7 +27,7 @@ def _daily(c, key: str) -> bool:
 
 
 def insert_trades(c, filing_id: int, member_id: int, rows: list[dict], disclosed: date | None, url: str,
-                  dedupe: bool = False) -> int:
+                  dedupe: bool = False, source: str = "efile") -> int:
     """dedupe=True (amended reports): skip rows identical to a trade already on file from another filing."""
     c.execute("DELETE FROM trades WHERE filing_id = %s", (filing_id,))
     n = 0
@@ -41,10 +42,10 @@ def insert_trades(c, filing_id: int, member_id: int, rows: list[dict], disclosed
             continue
         lag = (disclosed - td).days if (disclosed and td) else None
         c.execute("""INSERT INTO trades (filing_id, row_no, member_id, owner, ticker, asset, asset_type, type,
-                       amount_low, amount_high, trade_date, disclosure_date, filing_lag_days, description, source_url)
-                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                       amount_low, amount_high, trade_date, disclosure_date, filing_lag_days, description, source_url, source)
+                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                   (filing_id, i, member_id, t["owner"], t["ticker"], t["asset"][:500], t.get("asset_type"), t["type"],
-                   t["amount_low"], t["amount_high"], td, disclosed, lag, (t.get("description") or None), url))
+                   t["amount_low"], t["amount_high"], td, disclosed, lag, (t.get("description") or None), url, source))
         n += 1
     return n
 
@@ -141,6 +142,85 @@ def sync_senate(c, d: legislators.Directory, s: PoliteSession, stats: dict) -> N
             log.info("Senate: %d/%d", k, len(todo))
 
 
+# ---------------------------------------------------------------- scanned paper filings (OCR)
+
+NAME_STOP = {"inc", "incorporated", "corp", "corporation", "co", "company", "cmn", "common", "stock", "shares", "shs",
+             "class", "cl", "plc", "ltd", "limited", "the", "holdings", "hldgs", "holding", "group", "grp", "new", "sa",
+             "nv", "ag", "adr", "ads", "spon", "sponsored", "ord", "ordinary", "de", "delaware", "lp", "llc", "a", "b"}
+
+
+def name_key(name: str) -> str:
+    """'Amazon.com, Inc. - Common Stock' and 'AMAZON COM INC CMN' both -> 'amazoncom'."""
+    t = re.sub(r"\(.*?\)", " ", name.lower())
+    t = re.sub(r"[^a-z0-9& ]+", " ", t)
+    return "".join(w for w in t.split() if w not in NAME_STOP)
+
+
+def ticker_index(c) -> dict[str, str]:
+    """Normalized company name -> ticker, only where the name points at exactly one ticker."""
+    seen: dict[str, set[str]] = {}
+    for r in c.execute("""SELECT name, ticker FROM securities WHERE name IS NOT NULL
+                          UNION SELECT asset, ticker FROM trades WHERE ticker IS NOT NULL AND source = 'efile'"""):
+        k = name_key(r["name"])
+        if len(k) >= 4:
+            seen.setdefault(k, set()).add(r["ticker"])
+    return {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
+
+
+def ocr_filing(c, s: PoliteSession, client: senate.SenateClient | None, f: dict, index: dict[str, str]) -> tuple[int, str]:
+    """OCR one paper filing and store its trades. Returns (trades, note)."""
+    if f["chamber"] == "House":
+        r = s.get(f["url"])
+        r.raise_for_status()
+        res = ocr.read_pdf(r.content, "House", f["filing_date"])
+    else:
+        res = ocr.read_images(client.fetch_paper_images(f["url"]), "Senate", f["filing_date"])
+    for t in res.trades:
+        if not t["ticker"]:
+            t["ticker"] = index.get(name_key(t["asset"]))
+            if t["ticker"]:
+                t["asset_type"] = "Stock"
+    note = res.summary()
+    # insert_trades replaces the filing's trades, so a re-read never leaves stale rows behind.
+    n = insert_trades(c, f["id"], f["member_id"], res.trades, f["filing_date"], f["url"], dedupe=True, source="ocr")
+    c.execute("""UPDATE filings SET status = %s, trade_count = %s, ocr_version = %s, ocr_note = %s, parsed_at = now()
+                 WHERE id = %s""", ("ocr" if n else "paper", n, ocr.VERSION, note, f["id"]))
+    return n, note
+
+
+def ocr_pending(c, limit: int | None = None) -> dict:
+    """OCR paper filings this reader version hasn't tried yet. New paper filings from each sync land here too."""
+    todo = c.execute("""SELECT id, chamber, source_id, member_id, filing_date, url FROM filings
+                        WHERE status IN ('paper', 'ocr') AND member_id IS NOT NULL
+                          AND ocr_version IS DISTINCT FROM %s
+                        ORDER BY filing_date DESC NULLS LAST LIMIT %s""", (ocr.VERSION, limit)).fetchall()
+    out = {"filings": 0, "trades": 0, "empty": 0, "errors": 0}
+    if not todo:
+        return out
+    try:
+        os.nice(10)  # OCR is CPU-heavy and this server also runs other apps: let them go first
+    except OSError:
+        pass
+    index = ticker_index(c)
+    house_s, senate_s = PoliteSession(min_interval=0.5), PoliteSession(min_interval=1.5)
+    client = senate.SenateClient(senate_s)
+    for k, f in enumerate(todo, 1):
+        try:
+            n, note = ocr_filing(c, house_s, client, f, index)
+            out["filings"] += 1
+            out["trades"] += n
+            out["empty"] += 0 if n else 1
+            log.info("OCR %s %s: %s", f["chamber"], f["source_id"], note)
+        except Exception as e:
+            c.rollback()
+            out["errors"] += 1
+            log.warning("OCR %s %s failed: %s", f["chamber"], f["source_id"], e)
+        c.commit()
+        if k % 20 == 0:
+            log.info("OCR: %d/%d filings", k, len(todo))
+    return out
+
+
 def run(kind: str = "sync", skip_prices: bool = False) -> dict:
     c = connect()
     got = c.execute("SELECT pg_try_advisory_lock(777) AS ok").fetchone()["ok"]
@@ -179,6 +259,16 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
                 c.rollback()
                 stats["errors"] += 1
                 log.error("%s sync failed: %s\n%s", name, e, traceback.format_exc())
+        try:
+            # A sync OCRs at most OCR_PER_SYNC scans (default 40, a few minutes); 0 turns it off.
+            # `cli ocr` works through a backlog in one go.
+            per_sync = int(os.environ.get("OCR_PER_SYNC", "40") or 0)
+            if per_sync > 0:
+                stats["ocr"] = ocr_pending(c, limit=per_sync)
+        except Exception as e:
+            c.rollback()
+            stats["errors"] += 1
+            log.error("OCR pass failed: %s\n%s", e, traceback.format_exc())
         if not skip_prices:
             stats["prices"] = prices.update_all(c, PoliteSession(min_interval=0.35))
         n = analytics.compute_member_stats(c)

@@ -10,4 +10,4 @@ export const PRICE_JOINS = `
 
 export const TRADE_COLS = `
   t.id, t.ticker, t.asset, t.type, t.owner, t.amount_low, t.amount_high, t.trade_date, t.disclosure_date,
-  t.filing_lag_days, t.source_url, m.slug, m.full_name, m.party, m.state, m.chamber, s.name AS company`;
+  t.filing_lag_days, t.source_url, t.source, m.slug, m.full_name, m.party, m.state, m.chamber, s.name AS company`;

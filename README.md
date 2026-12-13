@@ -12,13 +12,19 @@ STOCK Act. It's for one person, sits behind one login, and costs $0 to run: no p
 | `db`        | PostgreSQL 16. Members, committees, filings, trades, prices, follows, alerts and paper portfolios. |
 | `worker`    | Python sync. On first start it backfills from `BACKFILL_FROM` (2024-01-01), then runs `floor.cli sync` every 6 hours via supercronic (cron for containers). |
 | `analytics` | Same Python image. A small internal HTTP service for estimates: member portfolio simulation and paper mirrors. Only the web app can reach it. |
-| `web`       | Next.js 14 (App Router, TypeScript, Tailwind, GSAP + ScrollTrigger, Chart.js). The UI and `/api/*`. |
+| `web`       | Next.js 15 (App Router, TypeScript, Tailwind, GSAP + ScrollTrigger, Chart.js). The UI and `/api/*`. |
 | `caddy`     | Optional standalone HTTPS proxy (`--profile standalone`). **Not used on this server**, see Deploy. |
 
 ### Data sources (all free)
 
-- **House:** the Clerk's yearly index zip (`<YEAR>FD.zip`), filtered to Periodic Transaction Reports (FilingType `P`). Each PTR PDF is parsed with pdfplumber. Scanned paper filings (DocIDs starting 8/9, or PDFs with no text layer) are skipped but recorded with status `paper` and logged.
-- **Senate:** efdsearch.senate.gov. The worker accepts the terms (CSRF and session), lists PTRs through the report data endpoint and parses the electronic PTR tables. Paper filings are recorded as `paper` and skipped. Requests are spaced 1.5s apart, and 429/5xx responses get exponential backoff.
+- **House:** the Clerk's yearly index zip (`<YEAR>FD.zip`), filtered to Periodic Transaction Reports (FilingType `P`). Each PTR PDF is parsed with pdfplumber. Scanned paper filings (DocIDs starting 8/9, or PDFs with no text layer) go to OCR (below).
+- **Senate:** efdsearch.senate.gov. The worker accepts the terms (CSRF and session), lists PTRs through the report data endpoint and parses the electronic PTR tables. Paper filings (page images) go to OCR. Requests are spaced 1.5s apart, and 429/5xx responses get exponential backoff.
+- **Scanned paper filings (OCR):** `worker/floor/ocr.py` reads them with Tesseract and OpenCV. It straightens each page, finds the
+  table's ruled grid, reads the asset and dates with OCR, and finds the ticked purchase/sale and amount boxes by measuring ink in each
+  cell. A row is kept only if it has a valid date (not after the filing), exactly one transaction type and exactly one amount; anything
+  else is dropped. Typed forms and broker spreadsheets read well; handwritten ones mostly don't and stay `paper`. Trades read this way have
+  `source = 'ocr'` and a "Scanned" tag in the app; `filings.ocr_note` says what was found. Each sync reads up to 40 new scans. Bump
+  `VERSION` in `ocr.py` after improving the reader and the next syncs re-read every scan.
 - **Prices:** Yahoo Finance's daily chart endpoint (the source yfinance uses). Prices are adjusted closes, cached in `prices` and fetched incrementally. A whole series is re-fetched if a split or dividend changes past values. Stooq's CSV now sits behind a JavaScript browser check, so a script can't use it.
 - **Sectors:** the Nasdaq screener's free download, mapped to Technology / Defense / Energy / Healthcare / Financials / Industrials / Consumer / Other.
 - **Members and committees:** [unitedstates/congress-legislators](https://github.com/unitedstates/congress-legislators) JSON. Committee-to-sector oversight is a hand-written map in `worker/floor/legislators.py`.
@@ -40,7 +46,8 @@ docker compose ps                     # status
 docker compose logs -f worker         # watch the sync / backfill
 docker compose exec worker python -m floor.cli sync       # run a sync now
 docker compose exec worker python -m floor.cli backfill   # re-run the backfill (safe: already-parsed filings are skipped)
-docker compose run --rm --no-deps worker python -m pytest -q   # parser tests (real filings in worker/tests/fixtures)
+docker compose exec worker python -m floor.cli ocr        # OCR all scanned filings not yet read (backlog; can take an hour)
+docker compose run --rm --no-deps worker python -m pytest -q   # parser + OCR tests (real filings in worker/tests/fixtures)
 ```
 
 **Update** after changing code or pulling a new version: `docker compose up -d --build`.
@@ -84,8 +91,14 @@ Docker project, one Caddy container) that no app owns. Each app joins the shared
 
 ## MCP server (ask Claude about your data)
 
-`https://thefloor.rekit.tech/api/mcp` is a read-only MCP server (Streamable HTTP, stateless). It's protected by
-`MCP_TOKEN` in `.env`, separate from your login. Clients send `Authorization: Bearer <MCP_TOKEN>`. If `MCP_TOKEN` is empty, the endpoint is off.
+`https://thefloor.rekit.tech/api/mcp` is a read-only MCP server (Streamable HTTP, stateless). It accepts either of two bearer tokens:
+
+- **OAuth (claude.ai, the Claude apps):** in Claude, go to Settings → Connectors → Add custom connector and enter
+  `https://thefloor.rekit.tech/api/mcp`. Claude registers itself, sends you to Floor Report's login, then to a consent screen.
+  Press **Allow**. Access tokens last an hour and refresh themselves (refresh tokens last 90 days, rotated on each use).
+  Endpoints: `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/oauth/register`,
+  `/oauth/authorize`, `/oauth/token`. To cut every connector off: `docker compose exec db psql -U floor -d floor -c "DELETE FROM oauth_clients"`.
+- **Static token (Claude Code and other header-capable clients):** `MCP_TOKEN` in `.env`. Empty turns this route off.
 
 Tools: `latest_trades`, `search_members`, `member_profile`, `leaderboard`, `stock_activity`, `my_alerts`, `my_portfolios`.
 
@@ -96,8 +109,8 @@ claude mcp add --transport http floor-report https://thefloor.rekit.tech/api/mcp
   --header "Authorization: Bearer $(ssh root@your-server grep ^MCP_TOKEN= /root/floor-report/.env | cut -d= -f2)"
 ```
 
-To rotate the token, put a new `openssl rand -hex 32` value in `.env`, then run `docker compose up -d web`.
-Claude.ai's "custom connector" setting requires OAuth, which this endpoint doesn't implement. Use Claude Code or any MCP client that can send a header.
+To rotate the static token, put a new `openssl rand -hex 32` value in `.env`, then run `docker compose up -d web`.
+`PUBLIC_URL` in `.env` must be the site's public address; OAuth metadata is built from it.
 
 ## Layout
 

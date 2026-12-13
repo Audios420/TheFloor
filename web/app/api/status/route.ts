@@ -9,6 +9,8 @@ export async function GET() {
     one(`SELECT (SELECT count(*)::int FROM trades) AS trades,
                 (SELECT count(*)::int FROM filings) AS filings,
                 (SELECT count(*)::int FROM filings WHERE status = 'paper') AS paper,
+                (SELECT count(*)::int FROM filings WHERE status = 'ocr') AS scanned,
+                (SELECT count(*)::int FROM trades WHERE source = 'ocr') AS scanned_trades,
                 (SELECT max(disclosure_date) FROM trades) AS latest,
                 (SELECT max(d) FROM prices WHERE ticker = 'SPY') AS prices_as_of,
                 (SELECT max(finished_at) FROM sync_runs WHERE status = 'ok') AS last_ok`),

@@ -80,6 +80,17 @@ class SenateClient:
                 break
         return out
 
+    def fetch_paper_images(self, url: str) -> list[bytes]:
+        """A paper filing's page shows each scanned page as an image on efd-media-public.senate.gov."""
+        html = self.fetch_ptr_html(url)
+        srcs = re.findall(r'<img[^>]+src="(https://efd-media-public\.senate\.gov/[^"]+\.(?:gif|png|jpe?g))"', html, re.I)
+        out = []
+        for src in srcs[:40]:
+            r = self.s.get(src, headers={"Referer": url})
+            r.raise_for_status()
+            out.append(r.content)
+        return out
+
     def fetch_ptr_html(self, url: str) -> str:
         if not self._agreed:
             self.agree()

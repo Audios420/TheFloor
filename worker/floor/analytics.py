@@ -174,7 +174,7 @@ def largest_remainder(pairs: list[tuple[str, float]]) -> list[list]:
 
 def member_trades(c, member_id: int) -> list[dict]:
     return c.execute("""SELECT id, ticker, asset, asset_type, type, owner, amount_low, amount_high, trade_date,
-                               disclosure_date, filing_lag_days, source_url
+                               disclosure_date, filing_lag_days, source_url, source
                         FROM trades WHERE member_id = %s ORDER BY trade_date DESC NULLS LAST, id DESC""",
                      (member_id,)).fetchall()
 
@@ -271,7 +271,7 @@ def member_profile(c, member_id: int) -> dict:
         "low": t["amount_low"], "high": t["amount_high"],
         "traded": t["trade_date"].isoformat() if t["trade_date"] else None,
         "disclosed": t["disclosure_date"].isoformat() if t["disclosure_date"] else None,
-        "lag": t["filing_lag_days"], "url": t["source_url"],
+        "lag": t["filing_lag_days"], "url": t["source_url"], "source": t.get("source", "efile"),
         "chg": price_change(prices, t["ticker"], t["trade_date"]),
         "name": (sec.get(t["ticker"]) or {}).get("name") if t["ticker"] else None,
     } for t in trades[:150]]

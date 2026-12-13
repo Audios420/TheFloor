@@ -140,6 +140,9 @@ export function TradeCard({ r }: { r: Trade }) {
         <span>Traded <b>{day(r.trade_date)}</b></span>
         <span>Disclosed <b>{day(r.disclosure_date)}</b></span>
         <span className={"x-lag" + (l.late ? " x-lag--late" : "")}>{l.text}</span>
+        {r.source === "ocr" && (
+          <span className="x-lag" title="Read by OCR from a scanned paper filing. Check the filing if it matters.">Scanned</span>
+        )}
         <a className="x-src" href={r.source_url} target="_blank" rel="noopener noreferrer" style={{ marginLeft: "auto" }}>Filing ↗</a>
       </div>
     </article>

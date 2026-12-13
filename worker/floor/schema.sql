@@ -209,3 +209,8 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS oauth_tokens_expiry ON oauth_tokens (expires_at);
+
+-- Trades read from scanned paper filings by OCR (floor/ocr.py) are marked so the app can say so.
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'efile';
+ALTER TABLE filings ADD COLUMN IF NOT EXISTS ocr_version INT;   -- reader version that last processed a paper filing
+ALTER TABLE filings ADD COLUMN IF NOT EXISTS ocr_note TEXT;     -- what OCR found, e.g. "OCR: 10 trades from 2/2 pages"
