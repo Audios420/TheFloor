@@ -34,6 +34,10 @@ def title_for(t: dict) -> str:
     who = ("Sen. " if t["chamber"] == "Senate" else "Rep. ") + t["full_name"]
     verb = {"buy": "bought", "sell": "sold", "exchange": "exchanged"}[t["type"]]
     what = t["ticker"] or (t["asset"][:40] + ("…" if len(t["asset"]) > 40 else ""))
+    if t.get("option_kind") in ("call", "put"):
+        what += f" {t['option_kind']} options"
+    elif t.get("option_kind"):
+        what += " options"
     return f"{who} {verb} {amount_text(t['amount_low'], t['amount_high'])} of {what}."
 
 

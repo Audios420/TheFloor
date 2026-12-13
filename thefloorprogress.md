@@ -125,6 +125,13 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - MCP `latest_trades` returns `pct_since_disclosure` and `spy_since_disclosure`; `analyze_member` trades carry `chg_disc`.
     - Worker tests that need Postgres use `TEST_DATABASE_URL` (`tests/conftest.py`); CI sets it, locally they're skipped without it.
 
+22. **Options handled as options**: `trades.option_kind` is a generated column (`call`, `put`, or `option` when the kind
+    can't be read), from the asset type (House `[OP]`, Senate "Stock Option") or "call/put option(s)" in the text.
+    Options are left out of the member and mirror simulations and get no stored returns (the underlying's move isn't the
+    option's). A bought put never counts as buying: cluster buys, the Stock page's buys and "Members buying", and the
+    Stocks featured ticker use `bullishBuy()` (`web/lib/sql.ts`). Cards show a "Call option"/"Put option" tag, member
+    history and alert titles name it, and `analyze_member` passes `option` and per-ticker call/put counts to Claude.
+
 ## Pending: scanned-filing backlog (running through the regular syncs)
 
 Paused 2026-12-13 16:58 UTC at 121 of 235 filings (6,026 OCR trades, 42% with a ticker). Since change 15 (History) each

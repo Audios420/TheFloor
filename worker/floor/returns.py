@@ -4,7 +4,7 @@
 * chg_disc:  % from the first close on/after the DISCLOSURE date to the latest close (what a follower could get).
 * spy_disc:  SPY over the same span as chg_disc, so chg_disc - spy_disc is the follower's excess return.
 
-Refreshed after every price update (latest close changes) and at container start.
+Options get none (the underlying's move isn't the option's). Refreshed after every price update and at container start.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ WITH last AS (
     ON t.disclosure_date IS NOT NULL
   LEFT JOIN LATERAL (SELECT close FROM prices WHERE ticker = %(spy)s AND d >= t.disclosure_date ORDER BY d LIMIT 1) sd
     ON t.disclosure_date IS NOT NULL
-  WHERE t.ticker IS NOT NULL
+  WHERE t.ticker IS NOT NULL AND t.option_kind IS NULL
 )
 UPDATE trades t SET chg_trade = x.chg_trade, chg_disc = x.chg_disc, spy_disc = x.spy_disc
 FROM x
@@ -43,5 +43,5 @@ def refresh(c) -> int:
     # A ticker that lost its prices (or was re-matched away) keeps no stale numbers.
     n += c.execute("""UPDATE trades SET chg_trade = NULL, chg_disc = NULL, spy_disc = NULL
                       WHERE (chg_trade IS NOT NULL OR chg_disc IS NOT NULL OR spy_disc IS NOT NULL)
-                        AND (ticker IS NULL OR NOT EXISTS (SELECT 1 FROM prices p WHERE p.ticker = trades.ticker))""").rowcount
+                        AND (ticker IS NULL OR option_kind IS NOT NULL OR NOT EXISTS (SELECT 1 FROM prices p WHERE p.ticker = trades.ticker))""").rowcount
     return n

@@ -77,6 +77,8 @@ def simulate(trades: list[dict], prices: pd.DataFrame, entry: str = "trade_date"
         tk, d = t.get("ticker"), t.get(entry)
         if not tk or tk not in col or d is None or t["type"] not in ("buy", "sell"):
             continue
+        if t.get("option_kind"):
+            continue  # options aren't shares: a bought put is a bet against the stock, and notional isn't value
         i = int(cal.searchsorted(pd.Timestamp(d)))
         if i >= n:
             continue
@@ -174,7 +176,8 @@ def largest_remainder(pairs: list[tuple[str, float]]) -> list[list]:
 
 def member_trades(c, member_id: int) -> list[dict]:
     return c.execute("""SELECT id, ticker, asset, asset_type, type, owner, amount_low, amount_high, trade_date,
-                               disclosure_date, filing_lag_days, source_url, source, chg_disc, spy_disc
+                               disclosure_date, filing_lag_days, source_url, source, chg_disc, spy_disc,
+                               option_kind
                         FROM trades WHERE member_id = %s ORDER BY trade_date DESC NULLS LAST, id DESC""",
                      (member_id,)).fetchall()
 
@@ -272,8 +275,9 @@ def member_profile(c, member_id: int) -> dict:
         "traded": t["trade_date"].isoformat() if t["trade_date"] else None,
         "disclosed": t["disclosure_date"].isoformat() if t["disclosure_date"] else None,
         "lag": t["filing_lag_days"], "url": t["source_url"], "source": t.get("source", "efile"),
-        "chg": price_change(prices, t["ticker"], t["trade_date"]),
+        "chg": None if t.get("option_kind") else price_change(prices, t["ticker"], t["trade_date"]),
         "chg_disc": float(t["chg_disc"]) if t.get("chg_disc") is not None else None,
+        "option": t.get("option_kind"),
         "name": (sec.get(t["ticker"]) or {}).get("name") if t["ticker"] else None,
     } for t in trades[:150]]
     out["as_of"] = sim.index.index[-1].date().isoformat() if sim is not None else None
@@ -315,7 +319,7 @@ def mirror(c, member_id: int, amount: float, start: date, paused_at: date | None
         "ret": round(r_you, 2),
         "member_ret": round(r_them, 2),
         "spy_ret": round(r_spy, 2) if r_spy is not None else None,
-        "copied": sum(1 for t in copied if t["ticker"] and t["type"] in ("buy", "sell")),
+        "copied": sum(1 for t in copied if t["ticker"] and t["type"] in ("buy", "sell") and not t.get("option_kind")),
         "chart": chart,
         "as_of": end.isoformat(),
     }

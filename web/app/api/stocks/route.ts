@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { one, q } from "@/lib/db";
-import { CHG_SQL, TRADE_COLS } from "@/lib/sql";
+import { CHG_SQL, TRADE_COLS, bullishBuy } from "@/lib/sql";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ results: rows });
   }
   const featured = await one(`
-    SELECT t.ticker, sec.name, count(*) FILTER (WHERE t.type = 'buy')::int AS buys,
+    SELECT t.ticker, sec.name, count(*) FILTER (WHERE ${bullishBuy("t")})::int AS buys,
            count(*) FILTER (WHERE t.type = 'sell')::int AS sells,
            (SELECT close FROM prices p WHERE p.ticker = t.ticker ORDER BY d DESC LIMIT 1) AS price
     FROM trades t LEFT JOIN securities sec ON sec.ticker = t.ticker
