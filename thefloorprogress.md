@@ -94,7 +94,17 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     like the login. The scrypt hash is stored in `users.password_hash` and replaces `APP_PASSWORD` once set. Sessions already
     signed in stay signed in (the cookie isn't tied to the password); use Sign out on other devices.
 17. Email alerts: the user decided not to use them (2026-12-13). The code stays, off while `SMTP_HOST` is empty.
-18. Feed sorting: a "Sort by" menu under the filters (`/api/feed?sort=`): newest disclosed (default), newest trade date,
+18. **AI analysis through the MCP** (no API key in the app, nothing billed per run). The analysis runs in the user's own Claude
+    (claude.ai with the Floor Report connector), so it uses their Claude plan.
+    - New MCP tools in `web/lib/mcp.ts` (data in `web/lib/analysis.ts`): `analyze_member` returns, in one call, committees, the estimates
+      (returns vs S&P 500, holdings, sectors, committee overlap, filing lag, late filings), cluster buys with other members (same ticker within
+      30 days, last 12 months), a per-ticker summary of every trade, the 200 most recent trades, and instructions for writing the analysis
+      (summary, style, track record, signals, 0-5 opportunities to research with risks and conviction, caveats).
+      `cluster_buys` lists tickers 3+ members bought within 30 days with a buy disclosed in the last 60 days, with party split and % since disclosure.
+    - MCP prompts (`prompts/list`, shown in claude.ai's + menu for the connector): "Analyze a member of Congress", "What is Congress buying together?".
+    - Member pages have **Analyze with Claude** (opens `https://claude.ai/new?q=<prompt naming the member's slug>`) and **Copy prompt**.
+      The Floor Report connector must be enabled in that chat for the tools to run.
+19. Feed sorting: a "Sort by" menu under the filters (`/api/feed?sort=`): newest disclosed (default), newest trade date,
     largest trade, best or worst % since trade, member's number of trades, member's 1-year return (est., from `member_stats`),
     slowest to disclose. Member sorts group a member's trades together and add a line to each card with that stat.
     The choice is remembered per device (localStorage `feed-sort`). Future-dated OCR trade dates don't jump to the top.
