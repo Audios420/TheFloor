@@ -2,7 +2,7 @@
 // Auth: "Authorization: Bearer <token>", where the token is MCP_TOKEN from .env (Claude Code etc.)
 // or an OAuth access token from /oauth/token (claude.ai custom connectors).
 import { NextRequest, NextResponse } from "next/server";
-import { TOOLS } from "@/lib/mcp";
+import { PROMPTS, TOOLS } from "@/lib/mcp";
 import { baseUrl, resourceUrl, validAccessToken } from "@/lib/oauth";
 
 export const dynamic = "force-dynamic";
@@ -37,15 +37,24 @@ async function handle(msg: any): Promise<object | null> {
     case "initialize":
       return ok(msg.id, {
         protocolVersion: msg.params?.protocolVersion || PROTOCOL,
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
         serverInfo: { name: "floor-report", version: "1.0.0" },
         instructions: "Congressional stock trades from public STOCK Act disclosures (House Clerk + Senate eFD, since 2024). " +
-          "Returns and portfolio values are estimates from disclosed amount ranges. Not investment advice.",
+          "Returns and portfolio values are estimates from disclosed amount ranges. Not investment advice. " +
+          "To analyze a member or find opportunities, call analyze_member (and cluster_buys for what several members bought together) and follow its instructions.",
       });
     case "ping":
       return ok(msg.id, {});
     case "tools/list":
       return ok(msg.id, { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: true } })) });
+    case "prompts/list":
+      return ok(msg.id, { prompts: PROMPTS.map(({ name, title, description, arguments: args }) => ({ name, title, description, arguments: args })) });
+    case "prompts/get": {
+      const p = PROMPTS.find((x) => x.name === msg.params?.name);
+      if (!p) return fail(msg.id, -32602, `Unknown prompt: ${msg.params?.name}`);
+      const args = (msg.params?.arguments || {}) as Record<string, string>;
+      return ok(msg.id, { description: p.description, messages: [{ role: "user", content: { type: "text", text: p.text(args) } }] });
+    }
     case "tools/call": {
       const tool = TOOLS.find((t) => t.name === msg.params?.name);
       if (!tool) return fail(msg.id, -32602, `Unknown tool: ${msg.params?.name}`);
