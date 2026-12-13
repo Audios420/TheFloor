@@ -226,6 +226,7 @@
       .x-vs .x-bar { height: 10px; }
       .x-vs .x-bar--member i { background: var(--text-secondary); }
       .x-vs .x-bar--you i { background: var(--x-up); }
+      .x-vs .x-bar--you.x-bar--neg i { background: var(--x-down); }
       .x-paused { opacity: 0.55; }
     
 
@@ -347,6 +348,7 @@
       .x-notif__icon { background: linear-gradient(135deg, var(--x-blue), #5E5CE6); color: #fff; border-radius: 10px; }
       .x-vs .x-bar--member i { background: var(--x-gray); }
       .x-vs .x-bar--you i { background: var(--x-green); }
+      .x-vs .x-bar--you.x-bar--neg i { background: var(--x-red); }
       .foot { color: var(--x-gray); }
       .x-lb-head { top: var(--x-tb); }
 

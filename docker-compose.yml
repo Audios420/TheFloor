@@ -25,6 +25,9 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://floor:${POSTGRES_PASSWORD}@db:5432/floor
+      # Set here (not only in .env) so it's changed through GitHub; this wins over the server's .env.
+      # Each 6-hourly sync reads up to this many scanned filings, so the backlog clears with no manual run.
+      OCR_PER_SYNC: "40"
     command: ["python", "-m", "floor.cli", "cron"]
 
   # Same image: estimates (portfolio simulation, paper mirrors) served to the web app on the internal network.
