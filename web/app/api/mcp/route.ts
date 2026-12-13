@@ -1,18 +1,31 @@
-// MCP server (Streamable HTTP, stateless, JSON responses). Auth: "Authorization: Bearer $MCP_TOKEN".
+// MCP server (Streamable HTTP, stateless, JSON responses).
+// Auth: "Authorization: Bearer <token>", where the token is MCP_TOKEN from .env (Claude Code etc.)
+// or an OAuth access token from /oauth/token (claude.ai custom connectors).
 import { NextRequest, NextResponse } from "next/server";
 import { TOOLS } from "@/lib/mcp";
+import { baseUrl, resourceUrl, validAccessToken } from "@/lib/oauth";
 
 export const dynamic = "force-dynamic";
 const PROTOCOL = "2025-06-18";
 
-function authed(req: NextRequest): boolean {
+function staticToken(got: string): boolean {
   const want = process.env.MCP_TOKEN || "";
-  const got = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (want.length < 24 || got.length !== want.length) return false;
   let r = 0;
   for (let i = 0; i < want.length; i++) r |= want.charCodeAt(i) ^ got.charCodeAt(i);
   return r === 0;
 }
+
+async function authed(req: NextRequest): Promise<boolean> {
+  const got = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!got) return false;
+  return staticToken(got) || validAccessToken(got, resourceUrl(req));
+}
+
+const unauthorized = (req: NextRequest) => NextResponse.json(fail(null, -32001, "Unauthorized"), {
+  status: 401,
+  headers: { "WWW-Authenticate": `Bearer resource_metadata="${baseUrl(req)}/.well-known/oauth-protected-resource/api/mcp"` },
+});
 
 const ok = (id: unknown, result: unknown) => ({ jsonrpc: "2.0", id, result });
 const fail = (id: unknown, code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
@@ -49,7 +62,7 @@ async function handle(msg: any): Promise<object | null> {
 }
 
 export async function POST(req: NextRequest) {
-  if (!authed(req)) return NextResponse.json(fail(null, -32001, "Unauthorized"), { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+  if (!(await authed(req))) return unauthorized(req);
   const body = await req.json().catch(() => null);
   if (body === null) return NextResponse.json(fail(null, -32700, "Parse error"), { status: 400 });
   if (Array.isArray(body)) {

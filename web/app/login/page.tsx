@@ -13,7 +13,11 @@ export default function Login() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: f.get("username"), password: f.get("password") }),
     });
-    if (r.ok) window.location.href = "/";
+    if (r.ok) {
+      // Only same-site paths, so the login can't be used to bounce to another site.
+      const next = new URLSearchParams(window.location.search).get("next") || "/";
+      window.location.href = next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
+    }
     else {
       setErr((await r.json().catch(() => ({}))).error || "Sign-in failed.");
       setBusy(false);
