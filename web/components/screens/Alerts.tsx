@@ -21,6 +21,8 @@ const RULES: [string, string][] = [
   ["big_trade", "Any trade over $100K"],
   ["committee_sector", "Trades in sectors a member's committee oversees"],
   ["late_filing", "Late filings (over 45 days)"],
+  ["cluster", "New cluster buy forms (3+ members, 30 days)"],
+  ["top_trader", "Top trader buys (top 20% by 90-day record)"],
 ];
 
 function ago(ts: string): string {

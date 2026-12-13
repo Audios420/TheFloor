@@ -140,6 +140,22 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - `/api/signals/track-records?h=30|90|180` (for the Signals screen) and MCP tool `top_traders`.
     - Leaderboard "Best returns" now needs 5+ trades in the window, so one lucky trade doesn't top it.
 
+24. **Signals screen** (new tab, second in the bar; spec: `high-return-signals-PROMPT.md` in the project files). Header:
+    "Screening signals from estimates of disclosed ranges. Past results don't predict future returns. Not investment advice."
+    - **Clusters** (`/api/signals/clusters`): tickers 3+ members bought within 30 days with a buy disclosed in the last 60
+      (bought puts don't count): party split, Bipartisan tag, combined range, trade dates, latest disclosure, % since it.
+    - **Top traders** (`/api/signals/track-records?h=`): ranked by the track record from change 23, 30D/90D/180D toggle;
+      members with under 10 measured buys are greyed as "not enough trades".
+    - **Unusual** (`/api/signals/unusual?reason=`): buys disclosed in the last 60 days with reason chips and a filter per
+      reason. Reasons are stored in `trades.unusual` by the worker (`floor/signals.py`) for buys disclosed in the last 180 days:
+      `size` (3x the member's 24-month median, 5+ prior trades), `first_position`, `direct` (own account, single stock),
+      `fast_filer` (10 days or less), `top_trader` (top 20% by shrunk 90-day score).
+    - Signal strength dots (1-3): +1 in a cluster, +1 by a top trader, +1 unusual (a reason other than top_trader).
+    - Alerts: two new in-app rules, on by default: "New cluster buy forms" (a new buy makes 3+ members within 30 days; one
+      alert per ticker per 30 days) and "Top trader buys". `alert_rules` check constraint widened.
+    - Fixed a crash with Reduce Motion on: GSAP's ScrollTrigger wasn't registered when motion was reduced, so the Feed's
+      infinite scroll threw and the whole app showed "Application error" (`lib/motion.ts`).
+
 ## Pending: scanned-filing backlog (running through the regular syncs)
 
 Paused 2026-12-13 16:58 UTC at 121 of 235 filings (6,026 OCR trades, 42% with a ticker). Since change 15 (History) each

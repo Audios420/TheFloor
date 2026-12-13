@@ -93,7 +93,9 @@ export async function clusterBuys(minMembers: number, days: number, limit: numbe
            (array_agg(DISTINCT m.full_name || ' (' || coalesce(m.party, '?') || '-' || coalesce(m.state, '') || ')'))[1:12] AS who,
            sum(t.amount_low)::bigint AS amount_low, sum(t.amount_high)::bigint AS amount_high,
            min(t.trade_date) AS first_trade, max(t.trade_date) AS last_trade, max(t.disclosure_date) AS latest_disclosure,
-           bool_or(t.source = 'ocr') AS includes_ocr
+           bool_or(t.source = 'ocr') AS includes_ocr,
+           array_agg(DISTINCT t.member_id) AS member_ids,
+           bool_or(t.unusual IS NOT NULL AND t.unusual <> '{top_trader}') AS any_unusual
     FROM best b
     JOIN trades t ON t.ticker = b.ticker AND ${bullishBuy("t")} AND t.trade_date BETWEEN b.start AND b.start + 30
     JOIN members m ON m.id = t.member_id
