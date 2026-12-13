@@ -68,6 +68,8 @@ export interface MemberDetail extends MemberLite {
   committees: { id: string; name: string; role: string | null; sectors: string[] }[];
   following: boolean;
   bell: boolean;
+  /** How their stock buys did when copied on the disclosure date, per horizon (days). */
+  track: { horizon: number; n: number; hits: number; mean_excess: number | null; shrunk: number | null }[];
   profile: Profile | null;
   profile_error?: string;
 }

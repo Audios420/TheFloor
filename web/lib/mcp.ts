@@ -2,6 +2,7 @@
 import { analytics, one, q, userId } from "./db";
 import { CHG_SQL, TRADE_COLS } from "./sql";
 import { ANALYSIS_GUIDE, clusterBuys, memberAnalysisData } from "./analysis";
+import { MIN_RANKED, parseHorizon, trackRecords } from "./signals";
 
 type Json = Record<string, unknown>;
 interface Tool {
@@ -124,6 +125,24 @@ export const TOOLS: Tool[] = [
     run: async (a) => ({
       clusters: await clusterBuys(clamp(a.min_members, 2, 10, 3), clamp(a.disclosed_within_days, 7, 365, 60), clamp(a.limit, 1, 100, 25)),
       note: NOTE,
+    }),
+  },
+  {
+    name: "top_traders",
+    description: "Members ranked by how their stock buys did for someone who copied them on the DISCLOSURE date: excess return vs " +
+      `the S&P 500 after 30, 90 or 180 days, hit rate, and a shrunk score (mean * n / (n + 10)). Members need ${MIN_RANKED}+ measured buys ` +
+      "to be ranked (ranked: false otherwise). Options are excluded.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        horizon_days: { type: "integer", enum: [30, 90, 180], default: 90 },
+        limit: { type: "integer", default: 25, maximum: 100 },
+      },
+    },
+    run: async (a) => ({
+      horizon_days: parseHorizon(a.horizon_days),
+      members: await trackRecords(parseHorizon(a.horizon_days), clamp(a.limit, 1, 100, 25)),
+      note: "Excess returns are in percentage points vs SPY, entering at the first close on/after disclosure. " + NOTE,
     }),
   },
   {

@@ -132,6 +132,14 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     Stocks featured ticker use `bullishBuy()` (`web/lib/sql.ts`). Cards show a "Call option"/"Put option" tag, member
     history and alert titles name it, and `analyze_member` passes `option` and per-ticker call/put counts to Claude.
 
+23. **Member track records** (`floor/track.py`, table `member_track_record`): each stock buy (no options) measured from its
+    disclosure date against SPY at 30/90/180 days (entry = first close on/after disclosure, exit = last close on/before
+    disclosure + N; horizons not yet elapsed are skipped). Per member: n, hits, mean excess (pct points) and a shrunk score
+    `mean * n / (n + 10)`; ranked only with 10+ measured buys. Rebuilt after each sync and at worker start (`STATS_VERSION` 3).
+    - Member page: "If you copied their buys" card (per horizon: buys, how often they beat the S&P, average excess).
+    - `/api/signals/track-records?h=30|90|180` (for the Signals screen) and MCP tool `top_traders`.
+    - Leaderboard "Best returns" now needs 5+ trades in the window, so one lucky trade doesn't top it.
+
 ## Pending: scanned-filing backlog (running through the regular syncs)
 
 Paused 2026-12-13 16:58 UTC at 121 of 235 filings (6,026 OCR trades, 42% with a ticker). Since change 15 (History) each

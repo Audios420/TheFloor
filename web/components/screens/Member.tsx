@@ -128,6 +128,22 @@ export default function Member() {
                     <p className="x-muted">{p.sector_basis === "holdings" ? "By estimated value of current holdings." : "By disclosed trade volume."}</p>
                   </div>
                 )}
+                {m.track?.some((t) => t.n > 0) && (
+                  <div className="x-card">
+                    <p className="x-h3">If you copied their buys</p>
+                    <ul className="x-list">
+                      {m.track.filter((t) => t.n > 0).map((t) => (
+                        <li key={t.horizon}>
+                          <span className="x-grow"><span className="x-name" style={{ display: "block" }}>{t.horizon} days after disclosure</span>
+                            <span className="x-meta">{t.n} stock buys · beat the S&amp;P {Math.round((100 * t.hits) / t.n)}% of the time</span></span>
+                          <b className={"x-amt " + ((t.mean_excess ?? 0) >= 0 ? "x-up" : "x-down")}>{pct(t.mean_excess)}</b>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="x-muted">Average return vs the S&amp;P 500 for each stock buy, entering at the first close on or after the
+                      disclosure date. Estimates from disclosed ranges; options aren't included.</p>
+                  </div>
+                )}
                 {p.overlap && (
                   <div className="x-flag">
                     <p>Committee overlap</p>

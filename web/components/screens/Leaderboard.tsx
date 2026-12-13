@@ -79,7 +79,7 @@ export default function Leaderboard() {
               })}
           </ol>
         </div>
-        <Footer note={`Returns are estimates from disclosed ranges: a simulated portfolio built from each member's disclosed buys and sells (amount-range midpoints), over the last ${p === "3M" ? "3 months" : "year"}, entering each trade on its ${entry === "disc" ? "disclosure date, the earliest a follower could copy it" : "trade date, as the member did"}. Only members holding something in that window are ranked.`} />
+        <Footer note={`Returns are estimates from disclosed ranges: a simulated portfolio built from each member's disclosed buys and sells (amount-range midpoints), over the last ${p === "3M" ? "3 months" : "year"}, entering each trade on its ${entry === "disc" ? "disclosure date, the earliest a follower could copy it" : "trade date, as the member did"}. Best returns ranks members with at least 5 trades in the window who held something in it.`} />
       </div>
     </section>
   );

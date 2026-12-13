@@ -232,3 +232,17 @@ ALTER TABLE trades ADD COLUMN IF NOT EXISTS option_kind TEXT GENERATED ALWAYS AS
                  WHEN (coalesce(description, '') || ' ' || asset) ~* '\mcalls?\M' THEN 'call'
                  ELSE 'option' END
   END) STORED;
+
+-- Member track records (floor/track.py): every stock buy measured from its DISCLOSURE date (when a follower could act)
+-- against SPY over the same days, at 30/90/180 calendar days. Refreshed by the worker after each sync.
+CREATE TABLE IF NOT EXISTS member_track_record (
+  member_id    INT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  horizon      INT NOT NULL CHECK (horizon IN (30, 90, 180)),
+  n            INT NOT NULL,                -- buys whose horizon has elapsed and have prices
+  hits         INT NOT NULL,                -- of those, how many beat SPY
+  mean_excess  DOUBLE PRECISION,            -- mean (stock % - SPY %), in percentage points
+  shrunk       DOUBLE PRECISION,            -- mean_excess * n / (n + 10): small samples pulled toward 0
+  latest_buy   DATE,                        -- latest disclosed stock buy (any horizon)
+  computed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (member_id, horizon)
+);
