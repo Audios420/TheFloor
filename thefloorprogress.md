@@ -116,16 +116,17 @@ Old trades found by OCR don't send alerts (alerts only fire for disclosures from
 
 ## Working from the Claude phone app (decided 2026-12-13)
 
-From now on the user does **web app work in a Claude Code session started from the Claude iOS app**, which works on the GitHub repo
-`Audios420/TheFloor` and pushes finished patches there. The server's hourly auto-deploy picks up `main`.
+The user does **web app work in a regular Claude chat (Opus 5.5) in the Claude iOS app**, not in Claude Code. A regular chat can't
+push to GitHub or see the server, so:
 
-- A cloud session has the repo but **not the server**: no `.env`, no database, no Docker, no live data. It can edit code, typecheck the
-  web app (`cd web && npm ci && npx tsc --noEmit && npm run build`) and run the parser tests (`cd worker && pip install -r requirements.txt && pytest -q -m "not slow"`;
-  the OCR tests need `tesseract-ocr` and `poppler-utils`).
-- Only commits on **`main`** deploy. If the session pushes a branch or opens a pull request, merge it on GitHub to ship it.
-  It goes live within the hour (or run `systemctl start thefloor-autodeploy` on the server).
-- Server-only jobs still need a session on the server: the OCR backlog, `.env` changes, database queries, watching syncs.
-- After a deploy, check https://thefloor.rekit.tech; if a build fails, the old containers keep running (`journalctl -u thefloor-autodeploy -n 50`).
+- Paste the relevant files from GitHub (`Audios420/TheFloor`) into the chat, or attach the repo; the chat has no live data or database.
+- The chat should hand back **whole files** (not diffs), each with its full path, so they can be pasted into GitHub's editor
+  (github.com → file → ✏️ Edit → paste → Commit changes, directly to `main`). Several files = several commits, or upload them together.
+- Mention in the commit message what changed, and update `thefloorprogress.md` (History) in the same push.
+- Commits on `main` go live within the hour via auto-deploy (or run `systemctl start thefloor-autodeploy` on the server).
+- The chat can't typecheck or build. If a build fails, the old version keeps running; check `journalctl -u thefloor-autodeploy -n 50`
+  in a session on the server, or ask that session to fix and push.
+- Server-only jobs still need a Claude Code session on the server: the OCR backlog, `.env` changes, database queries, checking builds.
 
 ## Workflow: GitHub and auto-deploy
 
