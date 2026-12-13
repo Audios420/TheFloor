@@ -1,0 +1,10 @@
+[Unit]
+Description=Pull TheFloor from GitHub and redeploy if it changed
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Environment=HOME=@HOME@
+ExecStart=@DIR@/deploy/autodeploy.sh
