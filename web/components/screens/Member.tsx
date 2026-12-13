@@ -79,6 +79,7 @@ export default function Member() {
               <button type="button" className="x-btn x-icon" aria-pressed={m.bell} aria-label={`Alerts for every ${last} trade`}
                 onClick={() => follow({ follow: true, bell: !m.bell })}><BellIcon /></button>
             </div>
+            <AskClaude slug={m.slug} name={fullName(m)} />
             {m.profile_error && <p className="x-err">Estimates are unavailable right now ({m.profile_error.slice(0, 120)}).</p>}
             {p && (
               <>
@@ -173,5 +174,27 @@ export default function Member() {
         )}
       </div>
     </section>
+  );
+}
+
+/** Opens Claude with a prompt that runs the analysis through the Floor Report MCP connector (no API key in the app). */
+function AskClaude({ slug, name }: { slug: string; name: string }) {
+  const [copied, setCopied] = useState(false);
+  const prompt = `Use the Floor Report connector's analyze_member tool with member "${slug}" to analyze ${name} and their trades. ` +
+    "Give me a summary, trading style, track record vs the S&P 500, notable signals (committee overlap, cluster buys, late filings) " +
+    "and potential opportunities to research, with why, risks and conviction for each.";
+  const href = "https://claude.ai/new?q=" + encodeURIComponent(prompt);
+  async function copy() {
+    try { await navigator.clipboard.writeText(prompt); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ }
+  }
+  return (
+    <div className="x-h" style={{ gap: 8 }}>
+      <div className="x-row" style={{ gap: 8 }}>
+        <a className="x-btn x-btn--solid x-grow" href={href} target="_blank" rel="noopener noreferrer" style={{ textAlign: "center", textDecoration: "none" }}>
+          Analyze with Claude</a>
+        <button type="button" className="x-btn" onClick={copy}>{copied ? "Copied" : "Copy prompt"}</button>
+      </div>
+      <p className="x-muted">Opens Claude with a ready prompt. Claude reads this member&apos;s trades through the Floor Report connector. AI-generated, not investment advice.</p>
+    </div>
   );
 }

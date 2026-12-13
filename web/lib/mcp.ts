@@ -1,6 +1,7 @@
 // Read-only MCP tools over the Floor Report database. Every estimate is labeled as such.
 import { analytics, one, q, userId } from "./db";
 import { CHG_SQL, PRICE_JOINS, TRADE_COLS } from "./sql";
+import { ANALYSIS_GUIDE, clusterBuys, memberAnalysisData } from "./analysis";
 
 type Json = Record<string, unknown>;
 interface Tool {
@@ -90,6 +91,41 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "analyze_member",
+    description: "Use this when asked to analyze a member of Congress, summarize their trading, or find opportunities from their trades. " +
+      "Returns everything needed in one call: committees, estimated returns vs the S&P 500, holdings, sectors, committee overlap, filing lag " +
+      "and late filings, cluster buys (other members buying the same ticker within 30 days), a summary of every ticker traded and the recent " +
+      "trades, plus instructions for writing the analysis. Follow the returned instructions.",
+    inputSchema: {
+      type: "object",
+      properties: { member: { type: "string", description: "Name or slug, e.g. 'Nancy Pelosi'" } },
+      required: ["member"],
+    },
+    run: async (a) => {
+      const m = await findMember(a.member);
+      if (!m) throw new Error(`No member matches "${a.member}". Try search_members.`);
+      return { instructions: ANALYSIS_GUIDE, ...(await memberAnalysisData(m)), note: NOTE };
+    },
+  },
+  {
+    name: "cluster_buys",
+    description: "Tickers that several members of Congress bought within the same 30 days, with at least one buy disclosed recently. " +
+      "Shows members, party split (bipartisan or not), combined amount range, dates and % change since the latest disclosure. " +
+      "Use it to find what Congress is buying together across all members.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        min_members: { type: "integer", default: 3, minimum: 2, maximum: 10, description: "Distinct members needed for a cluster" },
+        disclosed_within_days: { type: "integer", default: 60, minimum: 7, maximum: 365, description: "At least one buy disclosed this recently" },
+        limit: { type: "integer", default: 25, maximum: 100 },
+      },
+    },
+    run: async (a) => ({
+      clusters: await clusterBuys(clamp(a.min_members, 2, 10, 3), clamp(a.disclosed_within_days, 7, 365, 60), clamp(a.limit, 1, 100, 25)),
+      note: NOTE,
+    }),
+  },
+  {
     name: "leaderboard",
     description: "Rank members: best estimated returns, most active, latest filers or biggest trades, over 3M or 1Y.",
     inputSchema: {
@@ -158,5 +194,28 @@ export const TOOLS: Tool[] = [
       }));
       return { portfolios: out, note: "Paper trading only. " + NOTE };
     },
+  },
+];
+
+/** MCP prompts: shown in claude.ai's "+" menu for this connector. */
+export const PROMPTS = [
+  {
+    name: "analyze-member",
+    title: "Analyze a member of Congress",
+    description: "Summary of a member's trading, track record, signals and potential opportunities to research.",
+    arguments: [{ name: "member", description: "Name, e.g. Nancy Pelosi", required: true }],
+    text: (args: Record<string, string>) =>
+      `Use the Floor Report analyze_member tool for "${args.member || ""}" and write the analysis it describes: a summary, trading style, ` +
+      `track record vs the S&P 500, notable signals, potential opportunities to research (with why, risks and conviction), and caveats.`,
+  },
+  {
+    name: "congress-opportunities",
+    title: "What is Congress buying together?",
+    description: "Cluster buys across all members, and which ones look worth researching.",
+    arguments: [],
+    text: () =>
+      "Use the Floor Report cluster_buys tool, then analyze_member for the two or three members behind the most notable clusters. " +
+      "Tell me which tickers look worth researching and why, with risks, how much each has already moved since disclosure, and caveats. " +
+      "Estimates come from disclosed ranges; this is research, not investment advice.",
   },
 ];
