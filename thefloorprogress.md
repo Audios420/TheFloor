@@ -6,7 +6,7 @@ Floor Report is a private, self-hosted tracker for stock trades disclosed by U.S
 It's for personal use and costs $0: no paid APIs. The spec is `PROMPT.md`, and the approved design is `design/index.html`.
 
 **Live:** https://thefloor.rekit.tech (HTTPS, single login; username `Rekit`, password in `.env`)
-**Code:** `/root/floor-report` on the VPS (not a git repo yet)
+**Code:** `/root/floor-report` on the VPS, a git repo on branch `main` (GitHub push pending)
 
 ## Status: deployed and syncing
 
@@ -62,6 +62,7 @@ All on 2026-12-13:
 7. Changed the login to username `Rekit`. The existing user record was renamed, so follows, alerts and portfolios carried over.
 8. Went live at thefloor.rekit.tech after the `thefloor` DNS records were added in Hostinger.
 9. Moved HTTPS to the shared edge proxy in `/root/edge` so Rekit and Floor Report update independently.
+10. Put the code under git (first commit `551d119`). `.env` and `handoff.tgz` are ignored. Made a repo-only SSH deploy key at `~/.ssh/floor_report_deploy`, with the `github-floor` host alias in `~/.ssh/config`.
 
 ## Secrets
 
