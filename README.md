@@ -89,6 +89,21 @@ Docker project, one Caddy container) that no app owns. Each app joins the shared
 
 `caddy/Caddyfile` plus the `caddy` service (profile `standalone`) are only for a server with no edge proxy.
 
+## Backups
+
+The `backup` service (`deploy/backup.sh`, image `postgres:16-alpine`) runs `pg_dump` once at start and then every night
+around 03:30 New York time into the `db-backups` Docker volume, keeping 14 days. It needs no setup: auto-deploy starts it.
+The app's Feed warns when the last backup is over two days old.
+
+```bash
+docker compose exec backup ls -la /backups                                    # list backups
+docker compose exec -T backup pg_restore -h db -U floor -d floor --clean --if-exists /backups/floor-YYYY-MM-DD.dump
+docker compose cp backup:/backups/floor-YYYY-MM-DD.dump .                     # copy one off the server
+```
+
+The volume is on the same disk as the database, so it protects against bad changes and deletes, not against losing the
+server. Copy a dump elsewhere now and then for that.
+
 ## MCP server (ask Claude about your data)
 
 `https://thefloor.rekit.tech/api/mcp` is a read-only MCP server (Streamable HTTP, stateless). It accepts either of two bearer tokens:

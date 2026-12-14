@@ -168,6 +168,13 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - Usernames are matched ignoring case; the session stores the name as saved. New users get the same default alert rules as the owner.
     - Email alerts are per user but go to the SMTP recipient in `.env`; email is off anyway (change 17).
     - No password is in the repo: users are created from the app.
+26. **Data health and backups:**
+    - `/api/status` returns `issues`, shown as a "Data health" banner on the Feed: no good sync for 13+ hours, last sync
+      failed, prices over 5 days old, no backup in 50+ hours, or the latest GitHub update failed to build. The Feed footer
+      shows the last sync, last backup and the running version (`GIT_SHA`, set by auto-deploy).
+    - Auto-deploy (`deploy/autodeploy.sh`) records each deploy in `kv.deploy` (`ok`/`failed`), and now retries a failed build
+      on the next check even with no new commits (`.deploy-failed`, gitignored); before, a failed build was never retried.
+    - New `backup` service: nightly `pg_dump` into the `db-backups` volume, 14 days kept (`deploy/backup.sh`, README "Backups").
 
 ## Pending: scanned-filing backlog (running through the regular syncs)
 

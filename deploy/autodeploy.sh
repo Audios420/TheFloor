@@ -21,6 +21,15 @@ sync_timer() {
   fi
 }
 
+# Tells the app how the last deploy went (shown on the Feed when it failed). Best-effort: the db may be down.
+record_deploy() {
+  local value
+  value=$(printf '{"sha":"%s","status":"%s","at":"%s"}' "$1" "$2" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+  docker compose exec -T db psql -U floor -d floor -q -c \
+    "INSERT INTO kv (key, value) VALUES ('deploy', '$value') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value" \
+    >/dev/null 2>&1 || true
+}
+
 main() {
   cd "$(dirname "$(readlink -f "$0")")/.."
   local branch="${DEPLOY_BRANCH:-main}"
@@ -35,7 +44,10 @@ main() {
   local here there
   here="$(git rev-parse HEAD)"
   there="$(git rev-parse "origin/$branch")"
-  [ "$here" = "$there" ] && exit 0
+  # A build that failed last time is retried even with no new commits (the old containers kept running).
+  local failed=""
+  [ -f .deploy-failed ] && failed="$(cat .deploy-failed)"
+  [ "$here" = "$there" ] && [ "$failed" != "$here" ] && exit 0
 
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     echo "Files were edited directly on the server, so I won't overwrite them."
@@ -43,11 +55,26 @@ main() {
     exit 1
   fi
 
-  echo "New commits on GitHub: ${here:0:7} -> ${there:0:7}"
-  git merge --ff-only --quiet "origin/$branch"
-  docker compose up -d --build
-  docker image prune -f >/dev/null 2>&1 || true
-  echo "Deployed: $(git log -1 --format='%h %s')"
+  if [ "$here" != "$there" ]; then
+    echo "New commits on GitHub: ${here:0:7} -> ${there:0:7}"
+    git merge --ff-only --quiet "origin/$branch"
+  else
+    echo "Retrying the build of ${here:0:7}, which failed last time."
+  fi
+  local sha
+  sha="$(git rev-parse --short HEAD)"
+  # GIT_SHA is shown in the app's status line (docker-compose.yml passes it to the web build).
+  if GIT_SHA="$sha" docker compose up -d --build; then
+    rm -f .deploy-failed
+    record_deploy "$sha" ok
+    docker image prune -f >/dev/null 2>&1 || true
+    echo "Deployed: $(git log -1 --format='%h %s')"
+  else
+    git rev-parse HEAD > .deploy-failed
+    record_deploy "$sha" failed
+    echo "Build of $sha failed; the previous version keeps running. It is retried on the next check."
+    exit 1
+  fi
 }
 
 main "$@"
