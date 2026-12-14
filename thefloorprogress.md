@@ -184,6 +184,20 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - Feed "Export CSV" (`/api/feed/export`): the current filter, search and sort, up to 5,000 rows, estimates labelled,
       cells starting with = + - @ escaped so spreadsheets don't run them. The Feed query now lives in `web/lib/feed.ts`.
 
+28. **Security and House duplicates:**
+    - Changing a password now signs out that user's other devices, and the owner resetting a user's password (Alerts → Users)
+      signs that user out everywhere: session cookies carry the user's generation (`users.session_gen`), which both bump;
+      the device that changed its own password gets a fresh cookie. The middleware (Node runtime since change 25) checks it
+      against the user's row on every request, for the owner too.
+    - Login and Change password throttles (`web/lib/throttle.ts`) key on the LAST `X-Forwarded-For` entry (the one the
+      edge proxy adds, which a client can't fake), and also cap all failures at 50 per 15 minutes.
+    - Security headers on every response (`next.config.mjs`): frame-ancestors 'none' / X-Frame-Options DENY, nosniff,
+      Referrer-Policy same-origin, HSTS, Permissions-Policy.
+    - House duplicates (`floor/dedupe.py`): the House index doesn't mark amended PTRs, so their unchanged rows were stored
+      twice. Each sync removes House rows repeating another filing's row by the same member (type, owner, trade date,
+      amount low, ticker or asset), keeping e-filed over OCR, then the earliest filing; rows without a trade date are left
+      alone. New House filings are also checked on insert. The count is in each sync's stats (`house_duplicates_removed`).
+
 ## Pending: scanned-filing backlog (running through the regular syncs)
 
 Paused 2026-12-13 16:58 UTC at 121 of 235 filings (6,026 OCR trades, 42% with a ticker). Since change 15 (History) each
@@ -227,6 +241,8 @@ push to GitHub or see the server, so:
 - A change made on the server and deployed by hand still has to be pushed, or GitHub falls behind the live site.
 
 ## Known issues
+
+- Signed-in sessions made before change 28 stay valid until that user's first password change after it (they carry no generation, read as 0).
 
 - OCR misses some rows on faint Senate scans (e.g. one of the Blumenthal pages has very light grey rules) and on handwriting. Rows it
   can't read confidently are dropped, never guessed.

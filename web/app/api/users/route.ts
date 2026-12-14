@@ -3,7 +3,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { MIN_LENGTH, hashPassword } from "@/lib/password";
-import { currentUser, ensureUserDefaults, findUser, isOwner, listUsers, validUsername } from "@/lib/users";
+import { bumpSessionGen, currentUser, ensureUserDefaults, findUser, isOwner, listUsers, validUsername } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +53,7 @@ export async function PATCH(req: NextRequest) {
   if (!u) return NextResponse.json({ error: "No such user." }, { status: 404 });
   if (u.owner) return NextResponse.json({ error: "Change your own password with the form below." }, { status: 400 });
   await pool.query("UPDATE users SET password_hash = $2 WHERE id = $1", [u.id, await hashPassword(password)]);
+  await bumpSessionGen(u.id); // signs them out everywhere; they sign in with the new password
   return NextResponse.json({ ok: true });
 }
 

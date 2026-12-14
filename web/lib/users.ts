@@ -10,7 +10,8 @@ let ready: Promise<unknown> | null = null;
 /** The worker's schema adds these too; this covers a web deploy that lands first. */
 export function ensureUserColumns() {
   ready ??= pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
-                        ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now()`)
+                        ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+                        ALTER TABLE users ADD COLUMN IF NOT EXISTS session_gen INT NOT NULL DEFAULT 0`)
     .catch((e) => { ready = null; throw e; });
   return ready;
 }
@@ -20,9 +21,16 @@ export function isOwner(name: string): boolean {
 }
 
 /** Look a user up by name, ignoring case. */
-export async function findUser(name: string): Promise<{ id: number; username: string; password_hash: string | null } | null> {
+export async function findUser(name: string): Promise<{ id: number; username: string; password_hash: string | null; session_gen: number } | null> {
   await ensureUserColumns();
-  return one("SELECT id, username, password_hash FROM users WHERE lower(username) = lower($1) ORDER BY id LIMIT 1", [name]);
+  return one("SELECT id, username, password_hash, session_gen FROM users WHERE lower(username) = lower($1) ORDER BY id LIMIT 1", [name]);
+}
+
+/** Sign out every session of a user (their cookies carry the old generation). Returns the new generation. */
+export async function bumpSessionGen(uid: number): Promise<number> {
+  await ensureUserColumns();
+  const r = await one<{ session_gen: number }>("UPDATE users SET session_gen = session_gen + 1 WHERE id = $1 RETURNING session_gen", [uid]);
+  return r?.session_gen ?? 0;
 }
 
 export function validUsername(name: string): string | null {

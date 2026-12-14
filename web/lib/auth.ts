@@ -18,8 +18,9 @@ async function hmac(data: string): Promise<string> {
   return b64url(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
 }
 
-export async function makeSession(user: string): Promise<string> {
-  const payload = b64url(enc.encode(JSON.stringify({ u: user, exp: Math.floor(Date.now() / 1000) + MAX_AGE })));
+/** `gen` is the user's session generation (users.session_gen). A password change or reset bumps it, signing out older cookies. */
+export async function makeSession(user: string, gen = 0): Promise<string> {
+  const payload = b64url(enc.encode(JSON.stringify({ u: user, g: gen, exp: Math.floor(Date.now() / 1000) + MAX_AGE })));
   return `${payload}.${await hmac(payload)}`;
 }
 
@@ -35,15 +36,16 @@ export function ownerName(): string {
   return process.env.APP_USERNAME || "admin";
 }
 
-/** The signed-in username if the cookie is genuine and not expired. The middleware also checks the user still exists. */
-export async function verifySession(token: string | undefined): Promise<string | null> {
+/** The cookie's username and session generation if it's genuine and not expired. The middleware checks both against Postgres. */
+export async function verifySession(token: string | undefined): Promise<{ user: string; gen: number } | null> {
   if (!token) return null;
   const [payload, sig] = token.split(".");
   if (!payload || !sig) return null;
   if (!safeEqual(sig, await hmac(payload))) return null;
   try {
     const json = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
-    return typeof json.u === "string" && json.exp > Date.now() / 1000 ? json.u : null;
+    // Cookies from before session generations existed carry none: generation 0.
+    return typeof json.u === "string" && json.exp > Date.now() / 1000 ? { user: json.u, gen: Number(json.g ?? 0) || 0 } : null;
   } catch {
     return null;
   }

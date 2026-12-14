@@ -254,3 +254,5 @@ ALTER TABLE trades ADD COLUMN IF NOT EXISTS unusual TEXT[];
 ALTER TABLE alert_rules DROP CONSTRAINT IF EXISTS alert_rules_rule_check;
 ALTER TABLE alert_rules ADD CONSTRAINT alert_rules_rule_check
   CHECK (rule IN ('big_trade', 'committee_sector', 'late_filing', 'cluster', 'top_trader'));
+-- Session generation per user: session cookies carry it; a password change or reset bumps it, signing out older cookies.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_gen INT NOT NULL DEFAULT 0;

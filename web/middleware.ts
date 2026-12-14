@@ -39,11 +39,20 @@ export async function middleware(req: NextRequest) {
   return NextResponse.redirect(url);
 }
 
-/** The signed-in username as stored, or null. A removed user's cookie stops working at once. */
+/**
+ * The signed-in username as stored, or null. A removed user's cookie stops working at once, and so does any cookie
+ * issued before that user's last password change or reset (session generation, users.session_gen).
+ */
 async function signedIn(token: string | undefined): Promise<string | null> {
-  const name = await verifySession(token);
-  if (!name) return null;
-  if (name === ownerName()) return name;
-  const row = await findUser(name).catch(() => null);
-  return row && row.username === name && row.password_hash ? row.username : null;
+  const s = await verifySession(token);
+  if (!s) return null;
+  let row;
+  try {
+    row = await findUser(s.user);
+  } catch {
+    // Database briefly unavailable: the owner stays signed in (as before), other users wait for it.
+    return s.user === ownerName() ? s.user : null;
+  }
+  if (s.user === ownerName()) return (row?.session_gen ?? 0) === s.gen ? s.user : null;
+  return row && row.username === s.user && row.password_hash && row.session_gen === s.gen ? row.username : null;
 }
