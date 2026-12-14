@@ -147,6 +147,9 @@ export function TradeCard({ r, note }: { r: Trade; note?: string }) {
         <span>Traded <b>{day(r.trade_date)}</b></span>
         <span>Disclosed <b>{day(r.disclosure_date)}</b></span>
         <span className={"x-lag" + (l.late ? " x-lag--late" : "")}>{l.text}</span>
+        {r.committee_hit && (
+          <span className="x-lag" title="The stock's sector is one a committee this member sits on oversees">Committee sector</span>
+        )}
         {r.option_kind && (
           <span className="x-lag" title={r.option_kind === "put" ? "Put option: a bet that the stock falls. Not counted in return estimates." : "Option trade. Not counted in return estimates."}>
             {r.option_kind === "call" ? "Call option" : r.option_kind === "put" ? "Put option" : "Option"}

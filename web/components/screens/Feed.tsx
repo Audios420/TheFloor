@@ -10,6 +10,7 @@ import { useNav, useOnShow } from "../nav";
 const FILTERS = [
   { v: "all", label: "All" }, { v: "buy", label: "Buys" }, { v: "sell", label: "Sells" },
   { v: "senate", label: "Senate" }, { v: "house", label: "House" }, { v: "big", label: "Over $50K" },
+  { v: "committee", label: "Committee sector" },
 ] as const;
 type F = (typeof FILTERS)[number]["v"];
 
@@ -133,12 +134,16 @@ export default function Feed() {
         <input className="x-search" type="search" placeholder="Search member or ticker" aria-label="Search member or ticker"
           value={query} onChange={(e) => setQuery(e.target.value)} />
         <Chips options={FILTERS as any} value={f} onChange={(v) => setF(v as F)} label="Filter trades" />
-        <label className="x-sort">
-          <span>Sort by</span>
-          <select value={sort} onChange={(e) => changeSort(e.target.value as S)}>
-            {SORTS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
-          </select>
-        </label>
+        <div className="x-row" style={{ gap: 10, flexWrap: "wrap" }}>
+          <label className="x-sort x-grow">
+            <span>Sort by</span>
+            <select value={sort} onChange={(e) => changeSort(e.target.value as S)}>
+              {SORTS.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}
+            </select>
+          </label>
+          <a className="x-btn" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }} href={`/api/feed/export?f=${f}&sort=${sort}&q=${encodeURIComponent(query.trim())}`} download
+            aria-label="Export these trades as a CSV file (up to 5,000)">Export CSV</a>
+        </div>
         {err && <p className="x-err" role="alert">{err}</p>}
         <div className="x-h" style={{ gap: 10 }} ref={list}>
           {rows === null ? <Skeleton kind="card" n={4} /> :

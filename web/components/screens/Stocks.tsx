@@ -8,6 +8,11 @@ import { Chev, Footer, Skeleton, TopBar, partyAttr, useScrolled } from "../ui";
 import { useNav, useOnShow } from "../nav";
 
 interface Featured { ticker: string; name: string | null; buys: number; sells: number; price: number | null }
+interface Watch {
+  ticker: string; name: string | null; enabled: boolean; buys_90: number; sells_90: number; price: number | null; chg_30: number | null;
+  last_type: Trade["type"] | null; last_disclosed: string | null; last_member: string | null; last_chamber: string | null;
+  last_option: string | null; in_cluster: boolean;
+}
 
 export default function Stocks() {
   const nav = useNav();
@@ -15,11 +20,14 @@ export default function Stocks() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ ticker: string; name: string; trades: number }[] | null>(null);
   const [err, setErr] = useState("");
+  const [watch, setWatch] = useState<Watch[] | null>(null);
   const loaded = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   useScrolled("stocks");
 
   useOnShow("stocks", () => {
+    // The watchlist changes from the Stock page and Alerts, so refresh it on every visit.
+    api<{ rows: Watch[] }>("/api/watchlist").then((d) => setWatch(d.rows)).catch(() => {});
     if (!loaded.current) {
       loaded.current = true;
       api("/api/stocks").then(setData).catch((e) => setErr(e.message));
@@ -61,6 +69,34 @@ export default function Stocks() {
           </div>
         )}
         {err && <p className="x-err" role="alert">{err}</p>}
+        {watch && watch.length > 0 && (
+          <div className="x-card">
+            <p className="x-h3">Your watchlist</p>
+            <ul className="x-list">
+              {watch.map((w) => (
+                <li key={w.ticker} className="x-li-btn">
+                  <button type="button" className="x-tap x-rowbtn" onClick={() => nav.openStock(w.ticker)} aria-label={`Open ${w.ticker} stock page`}>
+                    <span className="x-grow" style={{ minWidth: 0 }}>
+                      <span className="x-name" style={{ display: "block" }}>{w.ticker} <span className="x-meta">{w.name || ""}</span>
+                        {w.in_cluster && <span className="x-lag" style={{ marginLeft: 6 }}>Cluster buy</span>}</span>
+                      <span className="x-meta">
+                        {w.last_disclosed
+                          ? `${w.last_chamber === "Senate" ? "Sen." : "Rep."} ${w.last_member} ${w.last_type === "buy" ? (w.last_option === "put" ? "bought puts" : "bought") : w.last_type === "sell" ? "sold" : "exchanged"} · disclosed ${day(w.last_disclosed)}`
+                          : "No disclosed trades yet"}
+                        {` · 90 days: ${w.buys_90} buys, ${w.sells_90} sells`}
+                      </span>
+                    </span>
+                    <span style={{ textAlign: "right" }}>
+                      <span className="x-amt" style={{ display: "block" }}>{w.price !== null ? "$" + Number(w.price).toFixed(2) : "—"}</span>
+                      {w.chg_30 !== null && <span className={"x-meta " + (w.chg_30 >= 0 ? "x-up" : "x-down")}>{pct(w.chg_30)} 30d</span>}
+                    </span>
+                    <Chev />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {!data && !err && <Skeleton kind="card" n={2} />}
         {f && (
           <button type="button" className="x-card x-tap" onClick={() => nav.openStock(f.ticker)} aria-label={`Open ${f.name || f.ticker}, ${f.ticker}, stock page`}>
@@ -98,7 +134,7 @@ export default function Stocks() {
             </ul>
           </div>
         )}
-        <Footer note="% is the stock's price change since the trade date (adjusted daily closes)." />
+        <Footer note="% is the stock's price change since the trade date (adjusted daily closes). Watch a ticker with the bell on its Stock page." />
       </div>
     </section>
   );

@@ -54,3 +54,14 @@ def test_cluster_alert_fires_once(db):
     alerts.generate(db.c)
     n = db.execute("SELECT count(*) AS n FROM notifications WHERE user_id = %s AND kind = 'cluster'", (uid,)).fetchone()["n"]
     assert n == 1
+
+
+def test_committee_reason(db):
+    today = date.today()
+    m = db.member()
+    db.execute("INSERT INTO committees (id, name, chamber, sectors) VALUES ('TSTX', 'Armed Services', 'house', '{Defense}')")
+    db.execute("INSERT INTO member_committees (member_id, committee_id) VALUES (%s, 'TSTX')", (m,))
+    db.execute("INSERT INTO securities (ticker, name, sector) VALUES ('DEFX', 'Defense Co', 'Defense') ON CONFLICT DO NOTHING")
+    t = db.trade(m, "DEFX", traded=today - timedelta(days=30), disclosed=today - timedelta(days=3), owner="Spouse")
+    signals.compute_unusual(db.c)
+    assert "committee" in reasons(db, t)

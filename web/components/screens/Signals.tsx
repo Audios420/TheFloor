@@ -10,7 +10,7 @@ import { useNav, useOnShow } from "../nav";
 
 type View = "clusters" | "top" | "unusual";
 type H = "30" | "90" | "180";
-type Reason = "size" | "first_position" | "direct" | "fast_filer" | "top_trader";
+type Reason = "size" | "first_position" | "direct" | "fast_filer" | "top_trader" | "committee";
 
 interface Cluster {
   ticker: string; company: string | null; sector: string | null; members: number; dem: number; rep: number; ind: number;
@@ -18,10 +18,11 @@ interface Cluster {
   latest_disclosure: string; includes_ocr: boolean; pct_since_latest_disclosure: number | null; top_traders: number; strength: number;
 }
 type TopRow = MemberLite & { n: number; hits: number; hit_rate: number | null; mean_excess: number | null; latest_buy: string | null; ranked: boolean };
-type Flagged = Trade & { unusual: Reason[]; in_cluster: boolean; strength: number };
+type Flagged = Omit<Trade, "unusual"> & { unusual: Reason[]; in_cluster: boolean; strength: number };
 
 const REASON_LABEL: Record<Reason, string> = {
   size: "3x usual size", first_position: "First buy", direct: "Own account, single stock", fast_filer: "Filed fast", top_trader: "Top trader",
+  committee: "Committee sector",
 };
 const REASON_HELP: Record<Reason, string> = {
   size: "At least 3 times the member's median trade over the prior 24 months",
@@ -29,6 +30,7 @@ const REASON_HELP: Record<Reason, string> = {
   direct: "Held by the member, not a spouse or dependent, in a single stock",
   fast_filer: "Disclosed within 10 days of the trade",
   top_trader: "Member is in the top 20% by 90-day record when copied",
+  committee: "The stock's sector is one a committee the member sits on oversees",
 };
 const NOTE = "Screening signals from estimates of disclosed ranges. Past results don't predict future returns. Not investment advice.";
 

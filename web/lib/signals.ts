@@ -47,7 +47,7 @@ export async function topTraderIds(): Promise<Set<number>> {
   return new Set(rows.map((r) => r.member_id));
 }
 
-export const REASONS = ["size", "first_position", "direct", "fast_filer", "top_trader"] as const;
+export const REASONS = ["size", "first_position", "direct", "fast_filer", "top_trader", "committee"] as const;
 export type Reason = (typeof REASONS)[number];
 
 /** Clusters: 3+ members bought the same ticker within 30 days, one disclosed in the last 60. Strength 1-3. */
@@ -64,7 +64,7 @@ export async function unusualTrades(reason: Reason | null, limit = 100) {
   const params: unknown[] = [limit];
   if (reason) params.push(reason);
   const [rows, cl] = await Promise.all([
-    q(`SELECT ${TRADE_COLS}, ${CHG_SQL}, t.unusual, t.member_id
+    q(`SELECT ${TRADE_COLS}, ${CHG_SQL}, t.member_id
        FROM trades t JOIN members m ON m.id = t.member_id LEFT JOIN securities s ON s.ticker = t.ticker
        WHERE t.unusual IS NOT NULL AND t.disclosure_date >= current_date - 60 ${reason ? "AND $2 = ANY(t.unusual)" : ""}
        ORDER BY t.disclosure_date DESC, t.id DESC LIMIT $1`, params),

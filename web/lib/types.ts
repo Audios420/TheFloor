@@ -31,6 +31,10 @@ export interface Trade extends MemberLite {
   /** % since the disclosure date (what a follower could get), and SPY over the same days. */
   chg_disc?: number | null;
   spy_disc?: number | null;
+  /** The stock's sector is overseen by one of the member's committees. */
+  committee_hit?: boolean;
+  /** Unusual-trade reasons (recent buys only). */
+  unusual?: string[] | null;
   /** Feed only: the member's disclosed trades (all time) and estimated 1-year return, %. */
   member_trades?: number | null;
   member_ret?: number | null;

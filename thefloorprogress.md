@@ -176,6 +176,14 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
       on the next check even with no new commits (`.deploy-failed`, gitignored); before, a failed build was never retried.
     - New `backup` service: nightly `pg_dump` into the `db-backups` volume, 14 days kept (`deploy/backup.sh`, README "Backups").
 
+27. **Committee sector, watchlist, CSV export:**
+    - Trades whose stock's sector is overseen by one of the member's committees get a "Committee sector" tag (`committee_hit`,
+      `COMMITTEE_HIT_SQL` in `web/lib/sql.ts`), a Feed filter chip, a `committee` unusual-trade reason on Signals, and a CSV column.
+    - Stocks screen: "Your watchlist" (`/api/watchlist`): each watched ticker's latest disclosed trade, 90-day buys/sells,
+      price and 30-day move, and a "Cluster buy" tag. Tickers are watched with the bell on a Stock page, as before.
+    - Feed "Export CSV" (`/api/feed/export`): the current filter, search and sort, up to 5,000 rows, estimates labelled,
+      cells starting with = + - @ escaped so spreadsheets don't run them. The Feed query now lives in `web/lib/feed.ts`.
+
 ## Pending: scanned-filing backlog (running through the regular syncs)
 
 Paused 2026-12-13 16:58 UTC at 121 of 235 filings (6,026 OCR trades, 42% with a ticker). Since change 15 (History) each

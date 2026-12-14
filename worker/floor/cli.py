@@ -17,7 +17,7 @@ import sys
 from . import db
 
 # Bump when member_stats gains columns, so the worker recomputes them once at start instead of waiting for a sync.
-STATS_VERSION = 4
+STATS_VERSION = 5
 
 
 def main(argv: list[str]) -> None:
