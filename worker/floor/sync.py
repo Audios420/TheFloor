@@ -12,7 +12,7 @@ from difflib import SequenceMatcher, get_close_matches
 
 from . import (alerts, analytics, calls, context, contracts, donors, financials, hearings, house, insiders, legislators, lobbying, ocr, options, paper,
                prices, returns,
-               senate, signals, track)
+               senate, signals, sources, track)
 from .db import conn, connect, dsn, kv_get, kv_set
 from .dedupe import remove_house_duplicates
 from .net import PoliteSession
@@ -468,10 +468,19 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
             progress(f"{name} filings")
             try:
                 fn(c, d, sess, stats)
+                sources.record(c, name)
+            except senate.Refused as e:
+                # The site refuses this server: one request a sync, no retries, and the You screen says so.
+                c.rollback()
+                stats[f"{name.lower()}_refused"] = True
+                sources.record(c, name, e, refused=True)
+                log.warning("%s sync skipped: %s", name, e)
             except Exception as e:
                 c.rollback()
                 stats["errors"] += 1
+                sources.record(c, name, e)
                 log.error("%s sync failed: %s\n%s", name, e, traceback.format_exc())
+            c.commit()
         stats["house_duplicates_removed"] = remove_house_duplicates(c)
         c.commit()
         if not skip_prices:

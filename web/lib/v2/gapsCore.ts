@@ -1,0 +1,60 @@
+// Saying when data is missing, and why (no imports, so tests load it directly).
+// "Still loading" means the worker hasn't read this yet; "none" means it looked and the company has none.
+
+/** What the worker has recorded about one company's SEC data (app/api/stocks/[ticker]). */
+export interface SecSeen {
+  /** The SEC's ticker-to-company list has been loaded at all (it needs SEC_USER_AGENT on the server). */
+  secLoaded: boolean;
+  /** This ticker is in that list, so the company files with the SEC. */
+  hasCik: boolean;
+  /** financials_meta.status for the ticker: ok / none / error, or null when it hasn't been read. */
+  finStatus: string | null;
+  /** Candidate 8-Ks and proxy statements noted for the ticker, and how many have been read. */
+  eventFilings: number;
+  eventFilingsRead: number;
+}
+
+export interface Gaps { financials?: string; calls?: string; earnings?: string }
+
+const LOADING = "Not loaded yet. The server reads SEC filings during each sync, a few hundred companies at a time.";
+const NO_SEC = "This company doesn't file with the SEC under this ticker (funds, ETFs and foreign listings often don't).";
+
+/** A sentence for each panel that has nothing to show. A panel with data gets none. */
+export function stockGaps(seen: SecSeen, have: { financials: number; calls: number; earnings: number }): Gaps {
+  const out: Gaps = {};
+  const noSec = seen.secLoaded && !seen.hasCik;
+  if (!have.financials) {
+    out.financials = noSec ? NO_SEC
+      : seen.finStatus === "none" ? "The SEC has no quarterly figures for this company. Funds and ETFs don't report them."
+      : seen.finStatus === "error" ? "The last try to read this company's figures from the SEC failed. The next sync tries again."
+      : seen.finStatus === "ok" ? "The SEC's figures for this company had no recent quarters."
+      : LOADING;
+  }
+  // Calls and earnings dates both come from the company's filing list, which is read for companies members bought.
+  const listRead = seen.eventFilings > 0;
+  if (!have.calls) {
+    out.calls = noSec ? NO_SEC
+      : listRead && seen.eventFilingsRead < seen.eventFilings ? "Still reading this company's recent filings for call dates."
+      : listRead ? "None of this company's recent SEC filings named an earnings call or annual meeting."
+      : LOADING;
+  }
+  if (!have.earnings) {
+    out.earnings = noSec ? NO_SEC
+      : listRead ? "No earnings reports filed with the SEC in the last year."
+      : LOADING;
+  }
+  return out;
+}
+
+/** How one data source fared on the last sync (kv 'sources', written by worker/floor/sources.py). */
+export interface SourceState { ok: boolean; at: string; since?: string; refused?: boolean; error?: string }
+
+/** The plain line for a chamber with no trades, or null when there's nothing to explain. */
+export function chamberNote(chamber: "House" | "Senate", count: number, st: SourceState | null | undefined): string | null {
+  if (count > 0 && (!st || st.ok)) return null;
+  if (st && !st.ok && st.refused)
+    return `${chamber} trades aren't available right now. The ${chamber}'s disclosure site is refusing this server, so ${count ? "no new ones have loaded" : "none have loaded"}.`;
+  if (st && !st.ok)
+    return `${chamber} trades ${count ? "may be behind" : "aren't available right now"}. The last try to read the ${chamber}'s disclosure site failed, and the next sync tries again.`;
+  return count ? null : `No ${chamber} trades have loaded yet. They arrive with the next data sync.`;
+}

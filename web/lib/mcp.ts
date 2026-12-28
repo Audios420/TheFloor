@@ -6,6 +6,7 @@ import { MIN_RANKED, parseHorizon, trackRecords } from "./signals";
 import { V2_TOOLS } from "./mcp-v2";
 import { attachFlags } from "./v2/flags";
 import { flagText, type TradeFlag } from "@/components/v2/flags";
+import { chamberLine } from "./v2/sources";
 
 type Json = Record<string, unknown>;
 interface Tool {
@@ -57,7 +58,8 @@ export const TOOLS: Tool[] = [
         LEFT JOIN securities s ON s.ticker = t.ticker
         WHERE ${where.join(" AND ")} ORDER BY t.disclosure_date DESC, t.id DESC LIMIT $${params.length}`, params);
       const flagged = await attachFlags(rows);
-      return { trades: flagged.map((r) => ({ ...r, flags: r.flags.map((f: TradeFlag) => ({ kind: f.kind, text: flagText(f) })), pct_since_trade: r.chg, pct_since_disclosure: r.chg_disc, spy_since_disclosure: r.spy_disc,
+      const data_note = f === "senate" || f === "house" ? await chamberLine(f === "senate" ? "Senate" : "House") : null;
+      return { ...(data_note ? { data_note } : {}), trades: flagged.map((r) => ({ ...r, flags: r.flags.map((f: TradeFlag) => ({ kind: f.kind, text: flagText(f) })), pct_since_trade: r.chg, pct_since_disclosure: r.chg_disc, spy_since_disclosure: r.spy_disc,
         chg: undefined, chg_disc: undefined, spy_disc: undefined })), note: NOTE };
     },
   },

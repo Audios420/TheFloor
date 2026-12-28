@@ -22,7 +22,7 @@ export const ORDER: Record<string, string> = {
 
 export const isSort = (s: string) => Object.hasOwn(ORDER, s);
 
-export async function feedRows(opts: { f: string; sort: string; query: string; limit: number; offset: number }) {
+export async function feedRows(opts: { f: string; sort: string; query: string; limit: number; offset: number; since?: string; buys?: boolean }) {
   const { f, sort, query, limit, offset } = opts;
   const where: string[] = ["t.disclosure_date IS NOT NULL"];
   const params: unknown[] = [];
@@ -37,6 +37,11 @@ export async function feedRows(opts: { f: string; sort: string; query: string; l
   if (f === "flagged") where.push(FLAGGED_SQL);
   if (sort === "gain" || sort === "loss") where.push("t.chg_disc IS NOT NULL");
   if (sort === "gain_trade" || sort === "loss_trade") where.push("t.chg_trade IS NOT NULL");
+  if (opts.buys) where.push("t.type = 'buy'");
+  if (opts.since) {
+    params.push(opts.since);
+    where.push(`t.disclosure_date >= $${params.length}::date`);
+  }
   if (query) {
     params.push(query.toUpperCase(), "%" + query.toLowerCase() + "%");
     where.push(`(t.ticker = $${params.length - 1} OR lower(m.full_name) LIKE $${params.length} OR lower(coalesce(s.name, t.asset)) LIKE $${params.length})`);

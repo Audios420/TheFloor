@@ -51,7 +51,7 @@ test("past calls: the last four, newest first, plus the last meeting", () => {
 });
 
 test("links from filings: https and a plain host only; sources only from sec.gov", () => {
-  assert.deepEqual(safeLink("https://www.example.com/ir"), { url: "https://www.example.com/ir", host: "example.com" });
+  assert.deepEqual(safeLink("https://www.example.com/ir"), { url: "https://www.example.com/ir", host: "example.com", home: false });
   for (const bad of ["http://www.example.com/", "javascript:alert(1)", "https://user@example.com/", "https://example.com:8443/", "https://203.0.113.5/", "https://exa_mple.com/", null]) {
     assert.equal(safeLink(bad), null, String(bad));
   }

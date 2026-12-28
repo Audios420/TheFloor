@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 interface Run { id: number; kind: string; status: string; stage: string | null; progress: { done: number; total: number } | null; started_at: string; finished_at: string | null }
 interface Req { id: number; status: string; requested_at: string; picked_at: string | null; finished_at: string | null; run_id: number | null }
-interface SyncStatus { running: boolean; run: Run | null; request: Req | null; last_ok: string | null; note?: string }
+interface SyncStatus { running: boolean; run: Run | null; request: Req | null; last_ok: string | null; note?: string; sources?: string[] }
 
 function ago(iso: string | null): string {
   if (!iso) return "never";
@@ -71,6 +71,8 @@ export default function SyncNow() {
       <p className="v-note" role="status" aria-live="polite" style={{ marginTop: 0 }}>{line}</p>
       {active && <div className={`v-sync__bar${pct === null ? " is-indet" : ""}`}><i style={pct === null ? undefined : { width: `${pct}%` }} /></div>}
       {err && <p className="v-note down">{err}</p>}
+      {/* A source that failed or refused this server on the last sync, said plainly (worker/floor/sources.py). */}
+      {(s?.sources || []).map((line) => <p key={line} className="v-note down">{line}</p>)}
       <p className="v-note">Fetches new filings, prices and outside data now instead of waiting for the next 6-hourly sync. A sync usually takes several minutes, and you can leave this screen while it runs.</p>
     </div>
   );

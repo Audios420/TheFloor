@@ -157,3 +157,45 @@ def test_failing_filings_are_retried_a_few_times_then_left(db, monkeypatch):
 def test_sync_skips_without_sec_contact(db, monkeypatch):
     monkeypatch.delenv("SEC_USER_AGENT", raising=False)
     assert calls.sync(db.c, FakeSession({}), date(2026, 1, 1)) == {"skipped": "no SEC_USER_AGENT"}
+
+
+# A bank's release: the live call, then a replay "available until" a later date and time, and only a home page by the call.
+REPLAY = """JPMorgan Chase & Co. will host a conference call to review third-quarter 2026 financial results on Tuesday, October 13,
+2026 at 8:30 a.m. (Eastern). The live audio webcast and presentation slides will be available on the firm's website,
+www.jpmorganchase.com. A replay of the conference call will be available beginning at approximately 12:00 p.m. on October 13,
+2026 through 11:59 p.m. on October 29, 2026 by telephone. The replay will also be available via webcast on
+www.jpmorganchase.com/ir under Events and Presentations."""
+
+
+def test_a_replay_end_date_is_not_a_call_and_the_investor_page_wins():
+    found = calls.find_calls(REPLAY, date(2026, 10, 13))
+    assert [ev["event_date"] for ev in found] == [date(2026, 10, 13)]
+    [ev] = found
+    assert ev["time_text"] == "8:30 AM ET"
+    # The /ir page named later in the release beats the bare home page next to the call.
+    assert ev["url"] == "https://www.jpmorganchase.com/ir"
+
+
+def test_home_pages_rank_last():
+    assert calls.is_home("https://www.jpmorganchase.com") and calls.is_home("https://www.jpmorganchase.com/")
+    assert not calls.is_home("https://www.jpmorganchase.com/ir")
+    assert calls.url_rank("https://investors.caterpillar.com/") == 2
+    assert calls.url_rank("https://www.x.com/about") == 1
+    only_home = "XYZ will host a conference call to discuss first quarter results on May 4, 2027 at 9:00 a.m. ET at www.xyz.com."
+    assert calls.find_calls(only_home, date(2027, 4, 20))[0]["url"] == "https://www.xyz.com"
+
+
+def test_cleanup_drops_old_calls_once_and_rereads_their_filings(db):
+    c = db.c
+    c.execute("""INSERT INTO event_filings (accession, ticker, cik, form, filed, primary_doc, items, parsed_at, found)
+                 VALUES ('a1', 'JPM', 19617, '8-K', '2026-10-13', 'x.htm', '2.02', now(), 2),
+                        ('a2', 'JPM', 19617, 'DEF 14A', '2026-04-01', 'p.htm', '', now(), 1)""")
+    c.execute("""INSERT INTO company_events (ticker, kind, event_date, time_text, url, accession)
+                 VALUES ('JPM', 'earnings_call', '2026-10-13', '8:30 AM ET', 'https://www.jpmorganchase.com', 'a1'),
+                        ('JPM', 'earnings_call', '2026-10-29', '11:59 PM ET', 'https://www.jpmorganchase.com', 'a1'),
+                        ('JPM', 'annual_meeting', '2026-05-19', '10:00 AM ET', NULL, 'a2')""")
+    assert calls.cleanup(c) == 2
+    assert [r["kind"] for r in c.execute("SELECT kind FROM company_events WHERE ticker = 'JPM'")] == ["annual_meeting"]
+    unread = {r["accession"] for r in c.execute("SELECT accession FROM event_filings WHERE parsed_at IS NULL")}
+    assert unread == {"a1"}  # the proxy keeps its meeting
+    assert calls.cleanup(c) == 0  # once per rules version

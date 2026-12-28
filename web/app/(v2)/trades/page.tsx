@@ -26,6 +26,7 @@ function Trades() {
   const [more, setMore] = useState(false);
   const [next, setNext] = useState(0);
   const [err, setErr] = useState("");
+  const [note, setNote] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
   const req = useRef(0);
 
@@ -33,8 +34,9 @@ function Trades() {
     const id = ++req.current;
     try {
       const qs = new URLSearchParams({ f, sort, q: query.trim(), offset: String(offset) });
-      const d = await api<{ trades: V2Trade[]; more: boolean; next: number }>("/api/v2/trades?" + qs);
+      const d = await api<{ trades: V2Trade[]; more: boolean; next: number; note?: string | null }>("/api/v2/trades?" + qs);
       if (id !== req.current) return;
+      if (!offset) setNote(d.note || null);
       setRows((prev) => (offset ? [...(prev || []), ...d.trades] : d.trades));
       setMore(d.more); setNext(d.next); setErr("");
     } catch (e) { if (id === req.current) setErr((e as Error).message); }
@@ -68,8 +70,9 @@ function Trades() {
           href={"/api/feed/export?" + new URLSearchParams({ f, sort: sort === "score" ? "new" : sort, q: query.trim() })}>CSV</a>
       </div>
       <ErrorLine text={err} />
+      {note && rows !== null && <p className="v-card v-gap" role="status">{note}</p>}
       <div className="v-stack">
-        {rows === null ? <Skeleton n={4} /> : rows.length ? rows.map((t) => <TradeCard key={t.id} t={t} />) : <p className="v-empty">No trades match.</p>}
+        {rows === null ? <Skeleton n={4} /> : rows.length ? rows.map((t) => <TradeCard key={t.id} t={t} />) : !note && <p className="v-empty">No trades match.</p>}
       </div>
       {more && <div className="v-row" style={{ justifyContent: "center" }}><button type="button" className="v-btn" onClick={() => load(next)}>Load more</button></div>}
       <Footer note={sort === "score" ? "Highest Floor Score lists buys disclosed in the last 60 days." : f === "flagged" ? FLAGS_NOTE : undefined} />

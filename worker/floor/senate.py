@@ -20,6 +20,15 @@ DATA = BASE + "/search/report/data/"
 PTR_REPORT_TYPE = "[11]"
 
 
+class Refused(RuntimeError):
+    """The Senate's site turned this server away (for example a 403 from its Akamai front end). Not retried: the next
+    sync asks once more, and nothing tries to get past the block."""
+
+
+def refused(r) -> bool:
+    return r.status_code in (401, 403) or (r.status_code >= 400 and "Access Denied" in (r.text or "")[:2000])
+
+
 @dataclass
 class SenateFiling:
     uid: str
@@ -40,6 +49,8 @@ class SenateClient:
     def agree(self) -> None:
         """The site makes you tick 'I understand the prohibitions' once per session (CSRF-protected form)."""
         r = self.s.get(HOME)
+        if refused(r):
+            raise Refused(f"the Senate's site answered {r.status_code} (access denied)")
         m = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', r.text)
         if not m:
             raise RuntimeError("Senate eFD: no CSRF token on the home page")

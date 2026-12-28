@@ -19,6 +19,8 @@ export interface V2Trade {
   option_strike?: number | null; option_expiry?: string | null;
   chg: number | null; chg_disc?: number | null; floor_score?: number | null; reasons?: string[];
   owner?: string; flags?: TradeFlag[];
+  /** Set when this card stands for a filing with many scored buys (lib/v2/rankCore.ts). */
+  filing_group?: { filing_id: number; count: number };
 }
 
 /** "Call option · $120 strike · expires Feb 21", with whatever details the filing gave. */
@@ -43,6 +45,8 @@ export default function TradeCard({ t, hideMember }: { t: V2Trade; hideMember?: 
   const chips = (t.reasons || []).filter((r) => r !== "ran_up" || true);
   return (
     <article className="v-card v-trade">
+      {/* The whole card opens the trade's page; the links inside it sit above this one. */}
+      <Link href={`/t/${t.id}`} className="v-trade__open" aria-label={`${PAST[t.type]} ${t.ticker || t.company || t.asset}: open this trade`} />
       <div className="v-trade__main">
         {t.floor_score !== null && t.floor_score !== undefined
           ? <ScoreRing score={t.floor_score} />
@@ -82,6 +86,11 @@ export default function TradeCard({ t, hideMember }: { t: V2Trade; hideMember?: 
       {(t.flags || []).map((f) => (
         <p key={f.kind} className="v-flag"><b>{FLAG_LABEL[f.kind] || f.kind}</b> {flagText(f)}</p>
       ))}
+      {t.filing_group && (
+        <Link href={`/f/${t.filing_group.filing_id}`} className="v-trade__group">
+          Best of {t.filing_group.count} scored buys in one filing · See the whole filing ›
+        </Link>
+      )}
     </article>
   );
 }

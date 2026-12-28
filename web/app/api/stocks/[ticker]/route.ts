@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { plan, type EventRow } from "@/lib/callsPlan";
 import { one, q, userId } from "@/lib/db";
+import { stockGaps } from "@/lib/v2/gapsCore";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ ticker: string }> }) {
   const ticker = (await params).ticker.toUpperCase();
   const uid = await userId();
-  const [sec, prices, trades, watch, lobbying, contracts, earnings, financials, events, reports] = await Promise.all([
+  const [sec, prices, trades, watch, lobbying, contracts, earnings, financials, events, reports, seen] = await Promise.all([
     one(`SELECT name, sector, industry FROM securities WHERE ticker = $1`, [ticker]),
     // A year of daily candles; the page shows 3 months, 6 months or the year.
     q(`SELECT d, close, open, high, low, volume::float AS volume FROM prices WHERE ticker = $1 AND d >= current_date - 366 ORDER BY d`, [ticker]),
@@ -27,15 +28,26 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tic
     q<EventRow>(`SELECT kind, to_char(event_date, 'YYYY-MM-DD') AS event_date, time_text, starts_at, url, source_url
                  FROM company_events WHERE ticker = $1 AND event_date >= current_date - 400 ORDER BY event_date`, [ticker]),
     q<{ d: string }>(`SELECT to_char(d, 'YYYY-MM-DD') AS d FROM earnings_dates WHERE ticker = $1 AND d >= current_date - 400 ORDER BY d`, [ticker]),
+    // What the worker has read for this company so far, to tell "still loading" from "this company has none".
+    one<{ sec_loaded: boolean; has_cik: boolean; fin_status: string | null; ev: number; ev_read: number }>(
+      `SELECT EXISTS (SELECT 1 FROM sec_ciks) AS sec_loaded,
+              EXISTS (SELECT 1 FROM sec_ciks WHERE ticker = replace(replace($1, '.', '-'), '/', '-')) AS has_cik,
+              (SELECT status FROM financials_meta WHERE ticker = $1) AS fin_status,
+              (SELECT count(*)::int FROM event_filings WHERE ticker = $1) AS ev,
+              (SELECT count(*)::int FROM event_filings WHERE ticker = $1 AND (parsed_at IS NOT NULL OR tries >= 3)) AS ev_read`, [ticker]),
   ]);
   if (!sec && trades.length === 0) {
     const any = await one(`SELECT asset FROM trades WHERE ticker = $1 LIMIT 1`, [ticker]);
     if (!any) return NextResponse.json({ error: "No disclosed trades for this ticker" }, { status: 404 });
   }
+  const calls = plan(events, reports.map((r) => r.d), new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date()));
+  const gaps = stockGaps(
+    { secLoaded: !!seen?.sec_loaded, hasCik: !!seen?.has_cik, finStatus: seen?.fin_status || null, eventFilings: seen?.ev || 0, eventFilingsRead: seen?.ev_read || 0 },
+    { financials: financials.length, calls: calls.upcoming.length + calls.past.length, earnings: earnings.length });
   const fallbackName = sec?.name || (await one(`SELECT asset FROM trades WHERE ticker = $1 ORDER BY id DESC LIMIT 1`, [ticker]))?.asset;
   return NextResponse.json({ ticker, name: fallbackName || ticker, sector: sec?.sector || "Other", industry: sec?.industry || null,
     prices, trades, watching: !!watch?.enabled, lobbying: lobbying.reverse(), contracts: contracts.reverse(),
     earnings: earnings.map((e) => e.d), financials,
     // New York's date decides what counts as upcoming, since US calls are scheduled in its time.
-    calls: plan(events, reports.map((r) => r.d), new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())) });
+    calls, gaps });
 }

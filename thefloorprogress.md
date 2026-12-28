@@ -311,6 +311,24 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     data, for at most `OCR_MINUTES` (30) a sync, report "done of total" to the You page, and the trades they add get
     prices, returns, stats and unusual flags in the same sync (sync 7 spent over 50 minutes on scans before anything else).
 
+39. **Scores, trade pages and missing data** (2026-12-28, branch `claude/scores-trade-pages`). From the UX study
+    (Dec 28). Highest Floor Score, Today's "worth a look" and the connector's `top_floor_scores` now rank every buy in
+    the window (`web/lib/v2/topScores.ts`, `rankCore.ts`), not the newest 800 to 1,500, and a filing with more than
+    `FOLD_AT` (3) scored buys shows once, for its best buy, with "See the whole filing" (`filing_group`). Before, one
+    Dec 22 filing filled every top spot. Each trade has a page, `/t/[id]` (card taps open it): how its score adds up
+    (`breakdown()` in `scoreCore.ts`), the move from trade to disclosure and since, against the S&P 500 (`tradeCore.ts`),
+    flags, the official filing (House Clerk or Senate site only) and a paper trade. `/f/[id]` lists a filing's trades.
+    Missing data is said plainly (`web/lib/v2/gapsCore.ts`): empty Senate or House views say why, and the stock page
+    shows the finances and calls panels when empty, as "not loaded yet", "doesn't file with the SEC" or "has none".
+    The worker records how each chamber's source fared in kv `sources` (`worker/floor/sources.py`); the You page and
+    the status banner show a failing one. The Senate's site (efdsearch.senate.gov) answers 403 "Access Denied" (Akamai)
+    to the server, so `senate.Refused` is raised on the first refusal, logged as a warning, and asked again once per
+    sync. Nothing tries to get past the block; a licensed source would be its own change. Calls: a date or time that
+    ends a period ("replay available through 11:59 p.m. on October 29") is no longer read as a call, a mention that is
+    only about the replay is skipped, an investor-relations or webcast address beats a bare home page, and a home page
+    is offered as "Company site", never "Listen". `calls.RULES_VERSION` (2) drops the stored earnings calls once and
+    marks their filings unread, so the next sync reads them again (annual meetings stay).
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

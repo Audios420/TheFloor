@@ -20,7 +20,7 @@ STOCK Act. It's for one person, sits behind one login, and costs $0 to run: no p
 ### Data sources (all free)
 
 - **House:** the Clerk's yearly index zip (`<YEAR>FD.zip`), filtered to Periodic Transaction Reports (FilingType `P`). Each PTR PDF is parsed with pdfplumber. Scanned paper filings (DocIDs starting 8/9, or PDFs with no text layer) go to OCR (below).
-- **Senate:** efdsearch.senate.gov. The worker accepts the terms (CSRF and session), lists PTRs through the report data endpoint and parses the electronic PTR tables. Paper filings (page images) go to OCR. Requests are spaced 1.5s apart, and 429/5xx responses get exponential backoff.
+- **Senate:** efdsearch.senate.gov. The worker accepts the terms (CSRF and session), lists PTRs through the report data endpoint and parses the electronic PTR tables. Paper filings (page images) go to OCR. Requests are spaced 1.5s apart, and 429/5xx responses get exponential backoff. Since late 2026 the site refuses some servers with a 403 (Akamai "Access Denied"); the worker then stops for that sync, and the You page and the Senate view say Senate trades aren't available. It doesn't try to get around the block.
 - **Scanned paper filings (OCR):** `worker/floor/ocr.py` reads them with Tesseract and OpenCV. It straightens each page, finds the
   table's ruled grid, reads the asset and dates with OCR, and finds the ticked purchase/sale and amount boxes by measuring ink in each
   cell. A row is kept only if it has a valid date (not after the filing), exactly one transaction type and exactly one amount; anything
