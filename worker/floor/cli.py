@@ -7,6 +7,7 @@
   serve       analytics HTTP service for the web app (internal network only)
   stats       recompute leaderboard stats only
   ocr         OCR every scanned paper filing the current reader hasn't read yet (then refresh stats)
+  outside     fetch hearings, insider purchases and PAC gifts (each needs its key), then rebuild context flags
 """
 from __future__ import annotations
 
@@ -57,6 +58,13 @@ def main(argv: list[str]) -> None:
             compute_unusual(c)
             from .context import compute_all
             compute_all(c)
+    elif cmd == "outside":
+        db.migrate()
+        from .context import compute_all
+        from .sync import outside_data
+        with db.conn() as c:
+            print(outside_data(c))
+            print(compute_all(c), "context flags")
     elif cmd == "cron":
         db.migrate()
         # Fill columns a new release added (they would otherwise stay empty until the next 6-hourly sync).

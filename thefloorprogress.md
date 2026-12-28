@@ -229,6 +229,23 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
       and "Flagged timing".
     - `STATS_VERSION` 6, so the worker computes the flags once at start.
 
+31. **Hearings, insider purchases and PAC donors** (2026-12-28, branch `claude/hearings-insiders-donors`, built on item 30).
+    Three more context flags from free outside data, each skipped until its setting is in `.env` (see `.env.example`):
+    - `before_hearing` (`floor/hearings.py`, Congress.gov committee meetings, key `DATA_GOV_API_KEY` or `CONGRESS_API_KEY`):
+      traded within 30 days before a hearing or markup of a committee the member sits on (subcommittees rolled up) whose
+      title or witness list names the company. Uses today's committee seats.
+    - `insider_buy` (`floor/insiders.py`, SEC EDGAR Form 4, needs `SEC_USER_AGENT` with a contact email): an officer,
+      director or 10% owner bought shares on the open market (code P) within 30 days of a member's stock buy. Only Form 4s
+      filed near member buys are read, each once (`insider_filings`).
+    - `donor` (`floor/donors.py`, FEC, key `DATA_GOV_API_KEY` or `FEC_API_KEY`): the company's corporate PAC gave to the
+      member's principal campaign committee in the trade's two-year cycle or the one before. PACs are matched by name
+      (`floor/names.py`); `ALIASES` and `company_pacs` rows with method `manual` fix mismatches. FEC ids come from
+      congress-legislators (`members.fec_ids`).
+    - Each source has a request budget per sync (`HEARINGS_PER_SYNC`, `INSIDERS_PER_SYNC`, `FEC_PER_SYNC`), so the first
+      fill spreads over a few syncs. `python -m floor.cli outside` runs the fetch and rebuilds the flags by hand.
+    - Written against the documented API shapes and tested with fixtures; the cloud session that wrote it couldn't reach
+      the live APIs, so check the worker log after the first sync with keys.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

@@ -69,6 +69,9 @@ To backfill from a different date, change `BACKFILL_FROM` in `.env`, run `docker
 - `SESSION_SECRET`: signs the login cookie. Changing it signs you out everywhere.
 - `POSTGRES_PASSWORD`: set before the first start. Changing it later also requires changing it inside Postgres.
 - `SMTP_*` and `ALERT_EMAIL_TO`: optional email alerts. Without them, alerts are in-app only. Port 465 uses SSL; any other port uses STARTTLS. After setting them, turn on "Email" under Alerts → Deliver by.
+- `DATA_GOV_API_KEY` and `SEC_USER_AGENT`: optional outside data for the context flags ("Before a hearing", "Company PAC
+  donor", "Insiders bought too"). One free api.data.gov key covers Congress.gov and the FEC; the SEC only asks for a name
+  and contact email. Each step is skipped while its setting is empty. Run `docker compose up -d worker` after setting them.
 
 ## Deploy (this server)
 
