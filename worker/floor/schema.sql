@@ -261,7 +261,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS session_gen INT NOT NULL DEFAULT 0;
 -- member's own election. Kept apart from trades.unusual so they never feed the Floor Score until they are backtested.
 CREATE TABLE IF NOT EXISTS trade_flags (
   trade_id     BIGINT NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
-  kind         TEXT NOT NULL,              -- held_past_election (more kinds come with new data sources)
+  kind         TEXT NOT NULL,              -- held_past_election / before_hearing / insider_buy / donor
   detail       JSONB NOT NULL DEFAULT '{}'::jsonb,
   computed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (trade_id, kind)
@@ -269,3 +269,76 @@ CREATE TABLE IF NOT EXISTS trade_flags (
 CREATE INDEX IF NOT EXISTS trade_flags_kind_idx ON trade_flags (kind);
 -- Senate class (1, 2 or 3) from congress-legislators, to know which November a senator is on the ballot.
 ALTER TABLE members ADD COLUMN IF NOT EXISTS senate_class INT;
+
+-- Outside data for more context flags. Each source needs a free key or contact (see .env.example) and is skipped
+-- without one. Like held_past_election, these flags never feed the Floor Score.
+
+-- Congress.gov committee meetings (floor/hearings.py): flag before_hearing.
+CREATE TABLE IF NOT EXISTS hearings (
+  event_id       TEXT PRIMARY KEY,
+  congress       INT NOT NULL,
+  chamber        TEXT NOT NULL,
+  committee_ids  TEXT[] NOT NULL DEFAULT '{}',   -- parent committees (thomas ids, e.g. HSAS), subcommittees rolled up
+  committees     TEXT[] NOT NULL DEFAULT '{}',   -- names as Congress.gov gives them
+  title          TEXT,
+  meeting_type   TEXT,                           -- Hearing / Markup / Meeting
+  status         TEXT,                           -- Scheduled / Canceled / Postponed / Rescheduled
+  starts_at      TIMESTAMPTZ,
+  witness_orgs   TEXT[] NOT NULL DEFAULT '{}',
+  api_updated    TEXT,                           -- Congress.gov updateDate, to refetch only what changed
+  fetched_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS hearings_start_idx ON hearings (starts_at);
+
+-- SEC EDGAR Form 4 (floor/insiders.py): flag insider_buy.
+CREATE TABLE IF NOT EXISTS sec_ciks (
+  ticker      TEXT PRIMARY KEY,
+  cik         INT NOT NULL,
+  title       TEXT,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS insider_filings (    -- every Form 4 read, so none is fetched twice
+  accession   TEXT PRIMARY KEY,
+  ticker      TEXT NOT NULL,
+  filed       DATE,
+  status      TEXT NOT NULL,                    -- ok / error
+  fetched_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS insider_buys (       -- open-market purchases only (transaction code P)
+  accession   TEXT NOT NULL REFERENCES insider_filings(accession) ON DELETE CASCADE,
+  row_no      INT NOT NULL,
+  ticker      TEXT NOT NULL,
+  insider     TEXT NOT NULL,
+  role        TEXT,                             -- Director / CEO / 10% owner ...
+  trade_date  DATE NOT NULL,
+  shares      DOUBLE PRECISION,
+  price       DOUBLE PRECISION,
+  PRIMARY KEY (accession, row_no)
+);
+CREATE INDEX IF NOT EXISTS insider_buys_ticker_idx ON insider_buys (ticker, trade_date);
+
+-- FEC (floor/donors.py): flag donor.
+ALTER TABLE members ADD COLUMN IF NOT EXISTS fec_ids TEXT[];   -- FEC candidate ids from congress-legislators
+CREATE TABLE IF NOT EXISTS fec_member_committees (             -- each member's principal campaign committee
+  committee_id  TEXT PRIMARY KEY,
+  member_id     INT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  candidate_id  TEXT,
+  name          TEXT
+);
+CREATE TABLE IF NOT EXISTS company_pacs (                       -- a company's corporate PAC, matched by name
+  ticker        TEXT NOT NULL,
+  committee_id  TEXT NOT NULL,
+  pac_name      TEXT NOT NULL,
+  method        TEXT NOT NULL DEFAULT 'auto',                   -- auto (name match) / manual
+  checked_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (ticker, committee_id)
+);
+CREATE TABLE IF NOT EXISTS pac_gifts (                          -- PAC money to a campaign committee, per two-year cycle
+  committee_id  TEXT NOT NULL,
+  recipient_id  TEXT NOT NULL,
+  cycle         INT NOT NULL,
+  total         DOUBLE PRECISION NOT NULL,
+  n             INT,
+  PRIMARY KEY (committee_id, recipient_id, cycle)
+);
+CREATE INDEX IF NOT EXISTS pac_gifts_recipient_idx ON pac_gifts (recipient_id);

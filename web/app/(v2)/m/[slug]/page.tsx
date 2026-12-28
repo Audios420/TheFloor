@@ -12,7 +12,7 @@ import { ErrorLine, Footer, Seg, Skeleton, partyName } from "@/components/v2/ui"
 import type { MemberDetail } from "@/lib/types";
 import { day, pct, shortMoney, shortRange } from "@/lib/format";
 import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
-import { FLAGS_NOTE, OWNER_LABEL } from "@/components/v2/flags";
+import { FLAG_CAVEAT, FLAGS_NOTE, OWNER_LABEL } from "@/components/v2/flags";
 
 type P = "1M" | "3M" | "1Y" | "All";
 const PAST: Record<string, string> = { buy: "Bought", sell: "Sold", exchange: "Exchanged" };
@@ -138,7 +138,8 @@ export default function MemberPage() {
             <section className="v-section">
               <header className="v-section__head"><h2>Flagged timing</h2></header>
               <div className="v-stack">{m.flagged.map((t: V2Trade) => <TradeCard key={t.id} t={t} hideMember />)}</div>
-              <p className="v-note">{FLAGS_NOTE}</p>
+              <p className="v-note">{FLAGS_NOTE}{" "}
+                {[...new Set(m.flagged.flatMap((t: V2Trade) => (t.flags || []).map((f) => f.kind)))].map((k) => FLAG_CAVEAT[k]).filter(Boolean).join(" ")}</p>
             </section>
           )}
 
