@@ -272,7 +272,7 @@ def ocr_filing(c, s: PoliteSession, client: senate.SenateClient | None, f: dict,
     return n, note
 
 
-def ocr_pending(c, limit: int | None = None) -> dict:
+def ocr_pending(c, limit: int | None = None, progress=None, minutes: float | None = None) -> dict:
     """OCR paper filings this reader version hasn't tried yet. New paper filings from each sync land here too."""
     # Unread filings first. Filings an older reader already read are re-read only if that version is below
     # ocr.FULL_REREAD_BELOW, or (version 1) if they hit its 40-page cap and may have lost later pages.
@@ -285,6 +285,7 @@ def ocr_pending(c, limit: int | None = None) -> dict:
     out = {"filings": 0, "trades": 0, "empty": 0, "errors": 0}
     if not todo:
         return out
+    t0 = time.monotonic()
     try:
         os.nice(10)  # OCR is CPU-heavy and this server also runs other apps: let them go first
     except OSError:
@@ -293,6 +294,13 @@ def ocr_pending(c, limit: int | None = None) -> dict:
     house_s, senate_s = PoliteSession(min_interval=0.5), PoliteSession(min_interval=1.5)
     client = senate.SenateClient(senate_s)
     for k, f in enumerate(todo, 1):
+        # A time limit per sync: one long scan can take many minutes, and the rest waits for the next sync.
+        if minutes and time.monotonic() - t0 > minutes * 60:
+            out["stopped_at_time_limit"] = len(todo) - k + 1
+            log.info("OCR: stopping after %.0f minutes; %d filings wait for the next sync", minutes, len(todo) - k + 1)
+            break
+        if progress:
+            progress("Scanned filings", k - 1, len(todo))
         try:
             n, note = ocr_filing(c, house_s, client, f, index)
             out["filings"] += 1
@@ -306,6 +314,50 @@ def ocr_pending(c, limit: int | None = None) -> dict:
         c.commit()
         if k % 20 == 0:
             log.info("OCR: %d/%d filings", k, len(todo))
+    return out
+
+
+def scanned_filings(c, progress, stats: dict) -> dict:
+    """The OCR step of a sync, with its follow-up: prices for new tickers, then returns, stats and flags inputs."""
+    out: dict = {}
+    progress("Scanned filings")
+    try:
+        per_sync = int(os.environ.get("OCR_PER_SYNC", "40") or 0)
+        minutes = float(os.environ.get("OCR_MINUTES", "30") or 0)
+        if per_sync > 0:
+            out = ocr_pending(c, limit=per_sync, progress=progress, minutes=minutes or None)
+        if kv_get(c, "retick_version") != RETICK_VERSION:
+            out["reticked"] = retick_ocr(c)
+            kv_set(c, "retick_version", RETICK_VERSION)
+            c.commit()
+    except Exception as e:
+        c.rollback()
+        stats["errors"] += 1
+        log.error("OCR pass failed: %s\n%s", e, traceback.format_exc())
+    if not (out.get("trades") or out.get("reticked")):
+        return out
+    progress("Scanned filings: prices and scores")
+    try:
+        stats["house_duplicates_removed"] = stats.get("house_duplicates_removed", 0) + remove_house_duplicates(c)
+        c.commit()
+        missing = [r["ticker"] for r in c.execute("""SELECT DISTINCT t.ticker FROM trades t WHERE t.ticker IS NOT NULL
+                       AND NOT EXISTS (SELECT 1 FROM prices p WHERE p.ticker = t.ticker)
+                       AND NOT EXISTS (SELECT 1 FROM price_meta m WHERE m.ticker = t.ticker AND m.status = 'missing')""")]
+        s = PoliteSession(min_interval=0.35)
+        for t in missing[:200]:
+            prices.update_ticker(c, s, t)
+            c.commit()
+        returns.refresh(c)
+        c.commit()
+        analytics.compute_member_stats(c)
+        track.compute_track_records(c)
+        signals.compute_unusual(c)
+        options.refresh(c)
+        c.commit()
+    except Exception as e:  # the next sync redoes all of this anyway
+        c.rollback()
+        stats["errors"] += 1
+        log.error("Refresh after OCR failed: %s\n%s", e, traceback.format_exc())
     return out
 
 
@@ -420,21 +472,6 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
                 c.rollback()
                 stats["errors"] += 1
                 log.error("%s sync failed: %s\n%s", name, e, traceback.format_exc())
-        try:
-            # A sync OCRs at most OCR_PER_SYNC scans (default 40, a few minutes); 0 turns it off.
-            # `cli ocr` works through a backlog in one go.
-            progress("Scanned filings")
-            per_sync = int(os.environ.get("OCR_PER_SYNC", "40") or 0)
-            if per_sync > 0:
-                stats["ocr"] = ocr_pending(c, limit=per_sync)
-            if kv_get(c, "retick_version") != RETICK_VERSION:
-                stats["reticked"] = retick_ocr(c)
-                kv_set(c, "retick_version", RETICK_VERSION)
-                c.commit()
-        except Exception as e:
-            c.rollback()
-            stats["errors"] += 1
-            log.error("OCR pass failed: %s\n%s", e, traceback.format_exc())
         stats["house_duplicates_removed"] = remove_house_duplicates(c)
         c.commit()
         if not skip_prices:
@@ -457,6 +494,9 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
         c.commit()
         stats["option_details"] = options.refresh(c)
         stats["outside_data"] = outside_data(c, progress)
+        # Scanned paper filings come last of the fetching steps: OCR can take minutes a filing, and prices, the SEC
+        # panels and everything above shouldn't wait for it. What it adds gets prices, returns and stats right after.
+        stats["ocr"] = scanned_filings(c, progress, stats)
         progress("Context flags")
         stats["context_flags"] = context.compute_all(c)
         c.commit()

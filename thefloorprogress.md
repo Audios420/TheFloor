@@ -307,7 +307,9 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     `deploy/autodeploy.sh` now waits while a sync holds the sync lock (up to `SYNC_WAIT_HOURS`, 3), and the worker starts
     a cut-off sync again when it restarts (`kind = 'resume'`, never twice in a row, only within 24 hours). The quick SEC
     steps run first among the outside data. Member matching also runs at worker start, logs why each filer is still
-    unmatched, and `python -m floor.cli reconcile` shows it.
+    unmatched, and `python -m floor.cli reconcile` shows it. Scanned filings (OCR) now run after prices and the outside
+    data, for at most `OCR_MINUTES` (30) a sync, report "done of total" to the You page, and the trades they add get
+    prices, returns, stats and unusual flags in the same sync (sync 7 spent over 50 minutes on scans before anything else).
 
 ## Server status (2026-12-27)
 
