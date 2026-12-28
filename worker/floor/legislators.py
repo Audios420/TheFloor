@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from .net import PoliteSession
@@ -66,6 +66,7 @@ class Person:
     nickname: str
     official: str
     terms: list[dict]
+    fec: list[str] = field(default_factory=list)   # FEC candidate ids
 
     def term_on(self, d: date, kind: str) -> dict | None:
         ds = d.isoformat()
@@ -99,7 +100,7 @@ class Directory:
             self.people.append(Person(
                 bioguide=p["id"]["bioguide"], first=n.get("first", ""), last=n.get("last", ""),
                 nickname=n.get("nickname", ""), official=n.get("official_full") or f"{n.get('first', '')} {n.get('last', '')}",
-                terms=terms,
+                terms=terms, fec=list(p["id"].get("fec") or []),
             ))
         self.by_id = {p.bioguide: p for p in self.people}
 
@@ -169,13 +170,14 @@ def upsert_person(c, d: Directory, p: Person, chamber: str) -> int:
     full = p.official if p.official else f"{first} {p.last}"
     district = int(t["district"]) if t.get("district") not in (None, "") else None
     sclass = int(t["class"]) if chamber == "Senate" and t.get("class") not in (None, "") else None
-    vals = (first, p.last, full, chamber, party_code(t.get("party")), t["state"], district, p.bioguide in d.current_ids, sclass)
+    vals = (first, p.last, full, chamber, party_code(t.get("party")), t["state"], district, p.bioguide in d.current_ids, sclass,
+            p.fec or None)
     if row:
         c.execute("""UPDATE members SET first_name=%s, last_name=%s, full_name=%s, chamber=%s, party=%s, state=%s,
-                     district=%s, in_office=%s, senate_class=%s, updated_at=now() WHERE id=%s""", vals + (row["id"],))
+                     district=%s, in_office=%s, senate_class=%s, fec_ids=%s, updated_at=now() WHERE id=%s""", vals + (row["id"],))
         return row["id"]
     return c.execute("""INSERT INTO members (first_name, last_name, full_name, chamber, party, state, district, in_office,
-                        senate_class, bioguide, slug) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                        senate_class, fec_ids, bioguide, slug) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                      vals + (p.bioguide, unique_slug(c, full))).fetchone()["id"]
 
 
