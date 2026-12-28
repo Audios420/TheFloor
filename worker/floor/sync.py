@@ -10,7 +10,7 @@ import traceback
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
-from . import (alerts, analytics, calls, context, contracts, donors, financials, hearings, house, insiders, legislators, lobbying, ocr, options,
+from . import (alerts, analytics, calls, context, contracts, donors, financials, hearings, house, insiders, legislators, lobbying, ocr, options, paper,
                prices, returns,
                senate, signals, track)
 from .db import conn, connect, dsn, kv_get, kv_set
@@ -437,6 +437,12 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
         if not skip_prices:
             progress("Prices")
             stats["prices"] = prices.update_all(c, PoliteSession(min_interval=0.35), progress=progress)
+        progress("Paper trading splits and dividends")
+        try:
+            stats["paper"] = paper.sync(c, PoliteSession(min_interval=0.35))
+        except Exception as e:  # never stops the rest of the sync
+            c.rollback()
+            stats["paper"] = {"error": str(e)[:300]}
         progress("Returns and scores")
         stats["returns"] = returns.refresh(c)
         c.commit()

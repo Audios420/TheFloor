@@ -446,3 +446,54 @@ CREATE TABLE IF NOT EXISTS company_events (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (ticker, kind, event_date)
 );
+
+-- Paper trading built into the site (web/lib/paper.ts): pretend money only, never sent to any brokerage. Each user has
+-- their own accounts. Money is NUMERIC and all arithmetic on it happens in SQL, so cents never drift.
+CREATE TABLE IF NOT EXISTS paper_accounts (
+  id             SERIAL PRIMARY KEY,
+  user_id        INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name           TEXT NOT NULL,
+  starting_cash  NUMERIC(16, 2) NOT NULL CHECK (starting_cash > 0),
+  cash           NUMERIC(16, 2) NOT NULL CHECK (cash >= 0),
+  started_at     TIMESTAMPTZ NOT NULL DEFAULT now(),   -- set again by a reset
+  start_spy      NUMERIC(14, 4),                       -- S&P 500 (SPY) price when the account started, for comparison
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS paper_accounts_user ON paper_accounts (user_id);
+CREATE TABLE IF NOT EXISTS paper_positions (
+  account_id  INT NOT NULL REFERENCES paper_accounts(id) ON DELETE CASCADE,
+  ticker      TEXT NOT NULL,
+  shares      NUMERIC(20, 6) NOT NULL CHECK (shares > 0),
+  cost        NUMERIC(16, 2) NOT NULL,                 -- total paid for the shares held (average cost basis)
+  PRIMARY KEY (account_id, ticker)
+);
+CREATE TABLE IF NOT EXISTS paper_orders (
+  id            BIGSERIAL PRIMARY KEY,
+  account_id    INT NOT NULL REFERENCES paper_accounts(id) ON DELETE CASCADE,
+  ticker        TEXT NOT NULL,
+  side          TEXT NOT NULL CHECK (side IN ('buy', 'sell')),
+  shares        NUMERIC(20, 6) NOT NULL CHECK (shares > 0),
+  price         NUMERIC(14, 4) NOT NULL CHECK (price > 0),
+  amount        NUMERIC(16, 2) NOT NULL,               -- shares x price, rounded to the cent
+  price_at      TIMESTAMPTZ,                            -- when that price was traded
+  price_source  TEXT NOT NULL,
+  session       TEXT,                                   -- market session at the fill: regular, pre, after or closed
+  source_trade_id BIGINT,                               -- the member's trade it copied, if any
+  client_key    TEXT,                                   -- one per confirm, so a double tap fills once
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (account_id, client_key)
+);
+CREATE INDEX IF NOT EXISTS paper_orders_account ON paper_orders (account_id, created_at DESC);
+-- Splits and dividends applied to holdings (worker/floor/paper.py), once each.
+CREATE TABLE IF NOT EXISTS paper_events (
+  account_id  INT NOT NULL REFERENCES paper_accounts(id) ON DELETE CASCADE,
+  ticker      TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('split', 'dividend')),
+  d           DATE NOT NULL,                            -- ex-date
+  ratio       NUMERIC(14, 6),                           -- split: new shares per old share
+  per_share   NUMERIC(14, 6),                           -- dividend: cash per share
+  shares      NUMERIC(20, 6) NOT NULL,                  -- shares it applied to
+  cash        NUMERIC(16, 2),                           -- dividend paid
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (account_id, ticker, kind, d)
+);

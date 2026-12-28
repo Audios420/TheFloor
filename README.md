@@ -11,7 +11,7 @@ STOCK Act. It's for one person, sits behind one login, and costs $0 to run: no p
 
 | Container   | What it does |
 |-------------|--------------|
-| `db`        | PostgreSQL 16. Members, committees, filings, trades, prices, follows, alerts and paper portfolios. |
+| `db`        | PostgreSQL 16. Members, committees, filings, trades, prices, follows, alerts, paper portfolios and paper trading accounts. |
 | `worker`    | Python sync. On first start it backfills from `BACKFILL_FROM` (2024-01-01), then runs `floor.cli sync` every 6 hours via supercronic (cron for containers). |
 | `analytics` | Same Python image. A small internal HTTP service for estimates: member portfolio simulation and paper mirrors. Only the web app can reach it. |
 | `web`       | Next.js 15 (App Router, TypeScript, Tailwind). The UI (`app/(v2)`) and `/api/*`. |
@@ -37,6 +37,7 @@ STOCK Act. It's for one person, sits behind one login, and costs $0 to run: no p
 - **% since trade:** price change from the first close on/after the trade date to the latest close. That close has to be within a week of the date, so a trade from before the stored price history (Dec 2023) shows no figure and is left out of portfolios, leaderboard returns and track records.
 - **Member est. return vs S&P 500:** a simulated portfolio. Each disclosed buy adds (range midpoint ÷ price) shares on the trade date. Each sell removes the same dollar amount, capped at what the simulation holds. Its time-weighted return over 1M/3M/1Y/All is compared with SPY over the same days.
 - **Paper mirror:** the same simulation, but each trade is copied on its **disclosure date** (the earliest you could have copied it), from a start date and virtual amount you choose. It's shown next to the member's own return from trade dates.
+- **Paper trading accounts:** pretend money you trade yourself from a stock page (or with "Copy trade" on a member's trade). Orders fill on the server at a price it fetches: the latest price while the market is open (refused if more than 30 minutes old), the last close when it's closed. Whole shares, no short selling, options or limit orders. Return is compared with SPY's price change since the account started; splits and dividends are applied each sync. Nothing is sent to a brokerage.
 
 ## Everyday commands
 
@@ -144,6 +145,7 @@ Tools (all read-only; `web/lib/mcp.ts` and `web/lib/mcp-v2.ts`):
 | `upcoming_hearings` | Scheduled committee hearings, with witness organizations |
 | `my_alerts` | Your alert notifications, follows and watched tickers |
 | `my_portfolios` | Your paper-trading mirrors |
+| `paper_accounts` | Your paper trading accounts: value, holdings, orders, vs S&P 500 (read-only; orders are placed only on the site) |
 
 Prompts: `analyze-member`, `congress-opportunities`.
 

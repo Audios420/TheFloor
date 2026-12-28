@@ -41,3 +41,31 @@ test("on an early close day the price is the 1 PM close, not an after-hours trad
   assert.equal(v.ext_price, 101);
   assert.equal(v.ext_session, "after");
 });
+
+test("a paper order on a weekday holiday fills at the last close instead of being refused", async () => {
+  const { decideFill } = await import("../lib/paperCore.ts");
+  const bars = [];
+  for (let t = Date.parse("2026-12-31T14:30:00Z"); t < Date.parse("2026-12-31T21:00:00Z"); t += 300e3)
+    bars.push({ d: new Date(t).toISOString(), open: 50, high: 50, low: 50, close: 50.25, volume: 1 });
+  const now = new Date("2027-01-01T15:30:00Z"); // New Year's Day, Friday 10:30 AM in New York
+  const v = shape("ABC", "1D", "yahoo", bars, now);
+  assert.equal(v.session, "closed");
+  const f = decideFill({ price: v.price, as_of: v.as_of, session: v.session, source: v.source }, now);
+  assert.equal(f.ok, true);
+  assert.equal(f.price, 50.25);
+  assert.match(f.note, /last close/);
+  // The same price at 10:30 AM on an ordinary weekday would be too old.
+  assert.equal(decideFill({ price: v.price, as_of: v.as_of, session: "regular", source: v.source }, now).ok, false);
+});
+
+test("after a 1 PM early close, a paper order fills at the 1 PM close", async () => {
+  const { decideFill } = await import("../lib/paperCore.ts");
+  const bars = [];
+  for (let t = Date.parse("2027-11-26T14:30:00Z"); t < Date.parse("2027-11-26T21:00:00Z"); t += 300e3)
+    bars.push({ d: new Date(t).toISOString(), open: 1, high: 1, low: 1, close: t < Date.parse("2027-11-26T18:00:00Z") ? 80 : 81, volume: 1 });
+  const now = new Date("2027-11-26T19:30:00Z"); // 2:30 PM, after the early close
+  const v = shape("ABC", "1D", "yahoo", bars, now);
+  assert.equal(v.session, "after");
+  const f = decideFill({ price: v.price, as_of: v.as_of, session: v.session, source: v.source }, now);
+  assert.equal(f.ok && f.price, 80);
+});
