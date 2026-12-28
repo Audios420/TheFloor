@@ -14,7 +14,7 @@ STOCK Act. It's for one person, sits behind one login, and costs $0 to run: no p
 | `db`        | PostgreSQL 16. Members, committees, filings, trades, prices, follows, alerts and paper portfolios. |
 | `worker`    | Python sync. On first start it backfills from `BACKFILL_FROM` (2024-01-01), then runs `floor.cli sync` every 6 hours via supercronic (cron for containers). |
 | `analytics` | Same Python image. A small internal HTTP service for estimates: member portfolio simulation and paper mirrors. Only the web app can reach it. |
-| `web`       | Next.js 15 (App Router, TypeScript, Tailwind, GSAP + ScrollTrigger, Chart.js). The UI and `/api/*`. |
+| `web`       | Next.js 15 (App Router, TypeScript, Tailwind). The UI (`app/(v2)`) and `/api/*`. |
 | `caddy`     | Optional standalone HTTPS proxy (`--profile standalone`). **Not used on this server**, see Deploy. |
 
 ### Data sources (all free)

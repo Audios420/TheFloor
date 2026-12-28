@@ -10,8 +10,6 @@
     "test": "node --experimental-strip-types --no-warnings --test tests/*.test.mjs"
   },
   "dependencies": {
-    "chart.js": "4.4.4",
-    "gsap": "3.12.5",
     "next": "15.5.29",
     "pg": "8.13.0",
     "react": "19.2.9",

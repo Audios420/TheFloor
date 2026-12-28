@@ -273,3 +273,17 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-call__link { flex: none; display: grid; justify-items: end; gap: 1px; padding: 8px 12px; min-height: 44px; border: 1px solid var(--line); border-radius: 14px; color: var(--gold); font-size: 13px; text-decoration: none; }
 .v-call__link span { color: var(--sec); font-size: 11px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v-call__sub { margin: 12px 0 0; color: var(--sec); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+/* Forms and list actions on the You screen (moved from the classic screens) */
+.v-form { display: grid; gap: 12px; padding: 16px; }
+.v-form h3 { margin: 0; font: 500 16px var(--sans); }
+.v-field { display: grid; gap: 6px; font-size: 13px; color: var(--sec); }
+.v-input { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); color: var(--text); font: inherit; font-size: 15px; width: 100%; }
+.v-input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+.v-form__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; border-top: 1px solid var(--line); }
+.v-form__row:first-child { border-top: 0; }
+.v-form__acts, .v-li__acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.v-form__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.v-form__hit { text-align: left; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--text); }
+.v-li--stack { display: grid; gap: 10px; }
+.v-li__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: inherit; text-decoration: none; }
+a.v-li__main { color: inherit; text-decoration: none; }
