@@ -63,6 +63,9 @@ function Trades() {
         <button type="button" className="v-btn" onClick={() => setSheet(true)} aria-haspopup="dialog">Filter and sort</button>
         <span className="v-chip v-chip--plain">{label(FILTERS, f)}</span>
         <span className="v-chip v-chip--plain">{label(SORTS, sort)}</span>
+        {/* The same list as a spreadsheet (up to 5,000 rows). Highest Floor Score isn't a CSV order, so that one downloads newest first. */}
+        <a className="v-btn" style={{ marginLeft: "auto" }} download
+          href={"/api/feed/export?" + new URLSearchParams({ f, sort: sort === "score" ? "new" : sort, q: query.trim() })}>CSV</a>
       </div>
       <ErrorLine text={err} />
       <div className="v-stack">

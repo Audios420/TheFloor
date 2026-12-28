@@ -32,7 +32,6 @@ export function Footer({ note }: { note?: string }) {
     <footer className="v-footer">
       {note && <p>{note}</p>}
       <p>Estimates from disclosed ranges. Data from public STOCK Act disclosures. Not investment advice.</p>
-      <p><Link href="/classic">Open the classic version</Link></p>
     </footer>
   );
 }

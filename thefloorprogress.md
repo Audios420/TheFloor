@@ -272,6 +272,12 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
       from the SEC submissions files the Form 4 step already reads, so it needs `SEC_USER_AGENT` and no extra requests.
     - Not built: yearly holdings (annual reports are complex and often scanned; needs real filings to build against),
       notices of intent to sell (not law), push alerts and a daily digest (needs push keys on the server).
+34. **Classic screens removed** (2026-12-28, branch `claude/remove-classic`). Everything the classic screens did that
+    v2 lacked moved to the You screen: change password, users (owner only), alert delivery (in-app or email) and a test
+    alert, alerts on or off per followed member and per watched stock, unfollow and stop watching, and starting, pausing
+    and deleting paper portfolios. The Trades screen gained a CSV download of the current list. `/classic` redirects to
+    Today. Left out: the Unusual buys list (`/api/signals/unusual` still answers), the leaderboard's "returns from trade
+    date" option and the splash animation. GSAP and Chart.js were only used there and are gone; no table or data changed.
 
 ## Server status (2026-12-27)
 
