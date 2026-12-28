@@ -10,11 +10,14 @@ import { forget, useData } from "@/components/v2/data";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
 import { day, pct, shortRange, shortMoney } from "@/lib/format";
 import { safeLink, type CallItem, type Calls } from "@/lib/callsPlan";
+import { bankFinanceNote, offCalendarEnd } from "@/lib/v2/gapsCore";
 
 interface StockT { id: number; type: "buy" | "sell" | "exchange"; amount_low: number | null; amount_high: number | null; trade_date: string | null; disclosure_date: string | null; option_kind: string | null; option_strike?: number | null; option_expiry?: string | null; slug: string; full_name: string; party: string | null; state: string | null; chamber: string }
 interface Fin { period: string; period_end: string; cash: number | null; debt: number | null; revenue: number | null; net_income: number | null }
 interface Stock { ticker: string; name: string; sector: string; industry: string | null; prices: Candle[]; trades: StockT[]; watching: boolean;
   earnings?: string[]; financials?: Fin[]; calls?: Calls;
+  /** The company reports a bank's balance sheet, so missing cash or debt is explained rather than dashed. */
+  finBank?: boolean;
   /** Why a panel is empty: still loading, or the company has none (lib/v2/gapsCore.ts). */
   gaps?: { financials?: string; calls?: string; earnings?: string };
   lobbying?: { year: number; quarter: number; amount: number; filings: number; issues: string[] }[];
@@ -89,15 +92,21 @@ function money(v: number | null): string {
 }
 
 /** Cash, debt, revenue and profit for the last four quarters from SEC filings. A missing figure shows as a dash. */
-function Financials({ rows }: { rows: Fin[] }) {
+function Financials({ rows, bank }: { rows: Fin[]; bank?: boolean }) {
   const last = rows.slice(-4);
   const shown = FIN_ROWS.filter(([k]) => last.some((r) => r[k] !== null));
   if (!shown.length) return null;
+  const has = (k: "cash" | "debt") => shown.some(([s]) => s === k);
+  const bankNote = bankFinanceNote(!!bank, has("cash"), has("debt"));
+  const offCalendar = last.some((r) => offCalendarEnd(r.period, r.period_end));
   return (
     <div className="v-card v-panel">
       <div className="v-panel__head"><h3>Company finances</h3><span className="v-muted">By quarter</span></div>
       <div className="v-fin" role="table" aria-label="Company finances by quarter">
-        <div className="v-fin__row v-fin__head" role="row"><span role="columnheader" />{last.map((r) => <span key={r.period} role="columnheader">{r.period.slice(-2)} {r.period.slice(4, 6)}</span>)}</div>
+        <div className="v-fin__row v-fin__head" role="row"><span role="columnheader" />{last.map((r) => {
+          const end = offCalendarEnd(r.period, r.period_end);
+          return <span key={r.period} role="columnheader">{r.period.slice(-2)} {r.period.slice(4, 6)}{end && <><br /><small>to {end}</small></>}</span>;
+        })}</div>
         {shown.map(([k, name]) => (
           <div key={k} className="v-fin__row" role="row">
             <b role="rowheader">{name}</b>
@@ -105,7 +114,10 @@ function Financials({ rows }: { rows: Fin[] }) {
           </div>
         ))}
       </div>
-      <p className="v-note">From the company's SEC filings, by calendar quarter. Revenue and profit are for the quarter; cash and long-term debt are at its end. Fourth quarters are the year minus the first three. A dash means the company doesn't report that figure in a standard way.</p>
+      <p className="v-note">From the company's SEC filings. Revenue and profit are for the quarter; cash and long-term debt are at its end.
+        {offCalendar ? " This company's quarters don't end with the calendar's, so each column is the calendar quarter it mostly covers, with the day it ended." : ""}
+        {" "}A fourth quarter is the company's full year minus its first three. A dash means the company doesn't report that figure in a standard way.</p>
+      {bankNote && <p className="v-note">{bankNote}</p>}
     </div>
   );
 }
@@ -242,7 +254,7 @@ export default function StockPage() {
             <p className="v-note">{range === 1 ? "5-minute candles for the latest trading day, 9:30 AM to 4 PM New York time." : range === 7 ? "30-minute candles for the last five trading days, regular hours only." : "Daily candles from the day's open, high, low and close."}{prices.some((p) => p.volume) ? " Volume is below." : ""}{intraday && liveData?.volume_note ? " " + liveData.volume_note : ""} Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : !intraday && s.gaps?.earnings ? " Earnings dates: " + s.gaps.earnings : ""}</p>
           </div>
           <PaperTrade ticker={s.ticker} />
-          {s.financials?.length ? <Financials rows={s.financials} /> : s.gaps?.financials ? <EmptyPanel title="Company finances" why={s.gaps.financials} /> : null}
+          {s.financials?.length ? <Financials rows={s.financials} bank={s.finBank} /> : s.gaps?.financials ? <EmptyPanel title="Company finances" why={s.gaps.financials} /> : null}
           {s.calls && (s.calls.upcoming.length || s.calls.past.length) ? <CallsPanel calls={s.calls} />
             : s.gaps?.calls ? <EmptyPanel title="Shareholder calls" why={s.gaps.calls} /> : null}
           <div className="v-tiles">

@@ -46,6 +46,23 @@ export function stockGaps(seen: SecSeen, have: { financials: number; calls: numb
   return out;
 }
 
+/** For a bank whose cash or debt isn't among its SEC figures: why, in plain words, in place of a dash. Null otherwise. */
+export function bankFinanceNote(bank: boolean, hasCash: boolean, hasDebt: boolean): string | null {
+  if (!bank || (hasCash && hasDebt)) return null;
+  if (!hasCash && !hasDebt) return "Banks report cash and debt differently, so these aren't shown.";
+  return `Banks report ${hasCash ? "debt" : "cash"} differently, so it isn't shown.`;
+}
+
+/** The company's own quarter end under a column, when it isn't the calendar quarter's last day (FedEx's August 31). */
+export function offCalendarEnd(period: string, periodEnd: string): string | null {
+  const y = Number(period.slice(2, 6)), q = Number(period.slice(-1));
+  const end = Date.parse(periodEnd + "T00:00:00Z");
+  if (!y || !q || Number.isNaN(end)) return null;
+  const cal = Date.UTC(y, q * 3, 0);   // day 0 of the next month: the quarter's last day
+  if (Math.abs(end - cal) <= 7 * 86400000) return null;
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(end));
+}
+
 /** How one data source fared on the last sync (kv 'sources', written by worker/floor/sources.py). */
 export interface SourceState { ok: boolean; at: string; since?: string; refused?: boolean; error?: string }
 

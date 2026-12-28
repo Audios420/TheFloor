@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 
 from . import calls, earnings
+from .db import kv_get, kv_set
 from .flagstore import replace_flags
 from .net import PoliteSession
 
@@ -78,11 +79,26 @@ def _yes(s: str | None) -> bool:
     return (s or "").strip().lower() in ("1", "true")
 
 
-def parse_form4(xml: str) -> list[dict]:
-    """Open-market purchases (code P, acquired) in one Form 4: insider, role, date, shares, price."""
+def _int(s: str | None) -> int | None:
+    s = (s or "").strip()
+    return int(s) if s.isdigit() else None
+
+
+def read_form4(xml: str) -> dict:
+    """One Form 4: its issuer (CIK and trading symbol) and the open-market purchases (code P, acquired) in it.
+
+    A Form 4 is about the issuer's shares. The same filing is listed in every reporting owner's submissions file too, so a
+    company that is a 10% owner of another company (JPMorgan Chase & Co in a fund it holds, say) has that company's Form 4s
+    in its own list; the caller checks the issuer. A reporting owner that is the issuer itself isn't an insider and is left
+    out."""
     root = ET.fromstring(xml)
+    icik = _int(root.findtext("issuer/issuerCik"))
+    symbol = (root.findtext("issuer/issuerTradingSymbol") or "").strip().upper() or None
     owners = []
-    for o in root.findall("reportingOwner"):
+    all_owners = root.findall("reportingOwner")
+    for o in all_owners:
+        if icik is not None and _int(o.findtext("reportingOwnerId/rptOwnerCik")) == icik:
+            continue
         rel = o.find("reportingOwnerRelationship")
         roles = []
         if rel is not None:
@@ -93,8 +109,10 @@ def parse_form4(xml: str) -> list[dict]:
             if _yes(_v(rel, "isTenPercentOwner")):
                 roles.append("10% owner")
         owners.append(((o.findtext("reportingOwnerId/rptOwnerName") or "").strip(), ", ".join(roles) or None))
+    out = {"issuer_cik": icik, "issuer_symbol": symbol, "buys": []}
+    if all_owners and not owners:
+        return out  # the only reporting owner is the company itself
     name, role = owners[0] if owners else ("Unknown", None)
-    out = []
     for t in root.findall("nonDerivativeTable/nonDerivativeTransaction"):
         code = (t.findtext("transactionCoding/transactionCode") or "").strip()
         ad = _v(t, "transactionAmounts/transactionAcquiredDisposedCode")
@@ -103,8 +121,37 @@ def parse_form4(xml: str) -> list[dict]:
             continue
         shares = _v(t, "transactionAmounts/transactionShares")
         price = _v(t, "transactionAmounts/transactionPricePerShare")
-        out.append({"insider": name.title() if name.isupper() else name, "role": role, "trade_date": date.fromisoformat(d[:10]),
-                    "shares": float(shares) if shares else None, "price": float(price) if price else None})
+        out["buys"].append({"insider": name.title() if name.isupper() else name, "role": role,
+                            "trade_date": date.fromisoformat(d[:10]),
+                            "shares": float(shares) if shares else None, "price": float(price) if price else None})
+    return out
+
+
+def parse_form4(xml: str) -> list[dict]:
+    """Open-market purchases (code P, acquired) in one Form 4: insider, role, date, shares, price."""
+    return read_form4(xml)["buys"]
+
+
+def issuer_matches(f4: dict, cik: int, ticker: str) -> bool:
+    """True if a Form 4 is about this company's shares: the issuer CIK, or the trading symbol where no CIK is given."""
+    if f4["issuer_cik"] is not None:
+        return f4["issuer_cik"] == cik
+    if f4["issuer_symbol"]:
+        return sec_ticker(f4["issuer_symbol"]) == sec_ticker(ticker)
+    return True
+
+
+def merge_blocks(blocks: list[dict]) -> dict:
+    """Submissions blocks (recent and the older "files" pages) as one block of parallel lists, padded so they stay aligned."""
+    keys: list[str] = []
+    for b in blocks:
+        keys += [k for k, v in b.items() if isinstance(v, list) and k not in keys]
+    out: dict[str, list] = {k: [] for k in keys}
+    for b in blocks:
+        n = len(b.get("accessionNumber") or [])
+        for k in keys:
+            v = list(b.get(k) or [])[:n]
+            out[k] += v + [""] * (n - len(v))
     return out
 
 
@@ -122,79 +169,157 @@ ORDER BY bool_or(r.ticker IS NULL) DESC, count(*) DESC, max(t.trade_date) DESC
 """
 REREAD_HOURS = 20   # a company's filing list is read again after this, for new 8-Ks, earnings reports and Form 4s
 
+RULES_VERSION = "2"  # bump when the Form 4 reading changes, so the filings that gave purchases are read again
+
+
+def cleanup(c) -> int:
+    """Once per RULES_VERSION: drop the Form 4s that gave purchases (and, by cascade, the purchases), so the next reads
+    store them again with the current rules. Version 2 checks the issuer: before it, a Form 4 listed in a company's file
+    because that company was a reporting owner (JPMorgan Chase & Co as a 10% owner of another issuer) counted as an
+    insider purchase of the company's own stock."""
+    if kv_get(c, "insider_rules") == RULES_VERSION:
+        return 0
+    # The companies whose purchases go are read again on this run, not 20 hours later, so their real flags come back.
+    c.execute("""DELETE FROM sec_reads WHERE ticker IN (SELECT DISTINCT f.ticker FROM insider_filings f
+                 JOIN insider_buys b ON b.accession = f.accession)""")
+    n = c.execute("DELETE FROM insider_filings WHERE accession IN (SELECT accession FROM insider_buys)").rowcount
+    kv_set(c, "insider_rules", RULES_VERSION)
+    return n
+
+
+def _mark_read(c, ticker: str) -> None:
+    c.execute("""INSERT INTO sec_reads (ticker, read_at) VALUES (%s, now())
+                 ON CONFLICT (ticker) DO UPDATE SET read_at = now()""", (ticker,))
+
 
 def sync(c, s: PoliteSession, since: date, budget: int = 3000) -> dict:
-    """Read Form 4s filed near members' stock buys since `since`, at most `budget` requests a run."""
+    """Read traded companies' SEC filing lists (earnings dates and call filings, one request each), then the Form 4s filed
+    near members' stock buys, at most `budget` requests a run.
+
+    Every due company's filing list is read before any Form 4: a big company can have hundreds of Form 4s near members'
+    buys, and reading those as each company came up used the whole budget on the first few dozen companies, so the rest
+    (FedEx, say) got no earnings dates or calls for many syncs. Form 4s left over when the budget runs out are read when the
+    company's list is next read."""
     if not user_agent():
         return {"skipped": "no SEC_USER_AGENT"}
-    out = {"tickers": 0, "forms": 0, "buys": 0, "errors": 0}
+    out = {"tickers": 0, "forms": 0, "buys": 0, "errors": 0, "earnings": 0}
+    cleared = cleanup(c)
+    if cleared:
+        out["cleared_for_reread"] = cleared
+    c.commit()
     used = 0
     if not c.execute("SELECT 1 FROM sec_ciks WHERE updated_at > now() - interval '7 days' LIMIT 1").fetchone():
         refresh_ciks(c, s)
         used += 1
         c.commit()
-    ciks = {r["ticker"]: r["cik"] for r in c.execute("SELECT ticker, cik FROM sec_ciks")}
+    ciks: dict[str, int] = {}
+    by_cik: dict[int, list[str]] = {}
+    for r in c.execute("SELECT ticker, cik FROM sec_ciks ORDER BY ticker"):
+        ciks[r["ticker"]] = r["cik"]
+        by_cik.setdefault(r["cik"], []).append(r["ticker"])
+    # The tickers as trades spell them ("BRK.B"), by their SEC spelling ("BRK-B"), so a Form 4 about another traded company
+    # is stored under the ticker its trades use.
+    traded = {sec_ticker(r["ticker"]): r["ticker"]
+              for r in c.execute("SELECT DISTINCT ticker FROM trades WHERE ticker IS NOT NULL")}
     seen = {r["accession"] for r in c.execute("SELECT accession FROM insider_filings")}
+
+    # Pass 1: each due company's filing list (earnings dates, call filings, the Form 4s to read).
+    todo: list[tuple[dict, int, list[dict]]] = []
     for w in c.execute(WINDOWS_SQL, (since, REREAD_HOURS)).fetchall():
+        if used >= budget:
+            break
         cik = ciks.get(sec_ticker(w["ticker"]))
-        if not cik or used >= budget:
+        if not cik:
             continue
         out["tickers"] += 1
         try:
             r = s.get(f"{SUBMISSIONS}CIK{cik:010d}.json")
             used += 1
             r.raise_for_status()
-            j = r.json()
-            recent = j.get("filings", {}).get("recent", {})
-            forms = form4_list(recent)
-            out["earnings"] = out.get("earnings", 0) + earnings.save(c, w["ticker"], earnings.earnings_list(recent))
-            # Recent 8-Ks and proxy statements that may name a call or the annual meeting (read by floor/calls.py).
-            calls.note(c, w["ticker"], cik, recent)
-            c.execute("""INSERT INTO sec_reads (ticker, read_at) VALUES (%s, now())
-                         ON CONFLICT (ticker) DO UPDATE SET read_at = now()""", (w["ticker"],))
+            filings = r.json().get("filings", {})
+            blocks = [filings.get("recent", {})]
             lo = w["first"] - timedelta(days=INSIDER_DAYS)
-            # Older filings live in extra files; read the ones that overlap the window.
-            for f in j.get("filings", {}).get("files", []):
+            # Older filings live in extra files (for companies that file a lot, like banks, even last quarter's); read the
+            # ones that overlap the window.
+            for f in filings.get("files", []):
                 if f.get("filingTo") and date.fromisoformat(f["filingTo"]) >= lo and used < budget:
                     rr = s.get(SUBMISSIONS + f["name"])
                     used += 1
                     if rr.ok:
-                        forms += form4_list(rr.json())
-                        earnings.save(c, w["ticker"], earnings.earnings_list(rr.json()))
+                        blocks.append(rr.json())
+            sub = merge_blocks(blocks)
+            out["earnings"] += earnings.save(c, w["ticker"], earnings.earnings_list(sub))
+            # 8-Ks and proxy statements that may name a call or the annual meeting (read by floor/calls.py).
+            calls.note(c, w["ticker"], cik, sub)
+            _mark_read(c, w["ticker"])
+            c.commit()
         except Exception as e:
+            c.rollback()
             out["errors"] += 1
             log.warning("SEC submissions for %s failed: %s", w["ticker"], e)
             continue
         dates = w["dates"] or []
-        for f in forms:
-            if f["accession"] in seen or used >= budget:
+        # Only filings that could hold a purchase within INSIDER_DAYS of one of the member buys.
+        want = [f for f in form4_list(sub) if f["accession"] not in seen and any(
+            d - timedelta(days=INSIDER_DAYS) <= f["filed"] <= d + timedelta(days=INSIDER_DAYS + FILE_LAG) for d in dates)]
+        if want:
+            todo.append((w, cik, want))
+
+    # Pass 2: the Form 4s, most-traded companies first, with what's left of the budget.
+    for w, cik, want in todo:
+        for f in want:
+            if used >= budget:
+                break
+            if f["accession"] in seen:
                 continue
-            # Only filings that could hold a purchase within INSIDER_DAYS of one of the member buys.
-            if not any(d - timedelta(days=INSIDER_DAYS) <= f["filed"] <= d + timedelta(days=INSIDER_DAYS + FILE_LAG) for d in dates):
-                continue
+            ticker, buys = w["ticker"], []
             try:
                 r = s.get(xml_url(cik, f["accession"], f["doc"]))
                 used += 1
                 r.raise_for_status()
-                buys = parse_form4(r.text)
+                f4 = read_form4(r.text)
                 status = "ok"
+                if issuer_matches(f4, cik, w["ticker"]):
+                    buys = f4["buys"]
+                else:
+                    # Another company's shares: this company is a reporting owner. Keep the purchases under that company's
+                    # ticker if it's one the SEC lists, else none.
+                    other = issuer_ticker(f4, by_cik, traded)
+                    if other:
+                        ticker, buys = other, f4["buys"]
+                    else:
+                        status = "other_issuer"
             except Exception as e:
-                buys, status = [], "error"
+                status = "error"
                 out["errors"] += 1
                 log.warning("Form 4 %s failed: %s", f["accession"], e)
             c.execute("INSERT INTO insider_filings (accession, ticker, filed, status) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-                      (f["accession"], w["ticker"], f["filed"], status))
+                      (f["accession"], ticker, f["filed"], status))
             for i, b in enumerate(buys):
                 c.execute("""INSERT INTO insider_buys (accession, row_no, ticker, insider, role, trade_date, shares, price)
                              VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
-                          (f["accession"], i, w["ticker"], b["insider"], b["role"], b["trade_date"], b["shares"], b["price"]))
+                          (f["accession"], i, ticker, b["insider"], b["role"], b["trade_date"], b["shares"], b["price"]))
             seen.add(f["accession"])
             out["forms"] += 1
             out["buys"] += len(buys)
         c.commit()
+        if used >= budget:
+            break
     out["requests"] = used
     out["budget_hit"] = used >= budget
     return out
+
+
+def issuer_ticker(f4: dict, by_cik: dict[int, list[str]], traded: dict[str, str]) -> str | None:
+    """The ticker of a Form 4's issuer: as trades spell it where Congress traded it, else the SEC's, else None."""
+    names = list(by_cik.get(f4["issuer_cik"], [])) if f4["issuer_cik"] is not None else []
+    sym = sec_ticker(f4["issuer_symbol"]) if f4["issuer_symbol"] else None
+    if sym and (sym in names or (not names and f4["issuer_cik"] is None)):
+        names.insert(0, sym)
+    for n in names:
+        if n in traded:
+            return traded[n]
+    return names[0] if names else None
 
 
 FLAGS_SQL = """

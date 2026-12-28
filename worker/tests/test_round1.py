@@ -1,7 +1,6 @@
-"""Candles from Yahoo's chart JSON, quarterly figures from SEC company facts, and Sync now requests."""
+"""Candles from Yahoo's chart JSON and Sync now requests (quarterly figures are in test_financials.py)."""
 from datetime import date, datetime, timezone
 
-from floor import financials
 from floor.prices import parse_chart
 
 
@@ -29,49 +28,6 @@ def test_parse_chart_scales_candles_to_the_adjusted_close():
 
 def test_parse_chart_unknown_symbol():
     assert parse_chart({"chart": {"result": None, "error": {"code": "Not Found"}}}) is None
-
-
-def _fact(val, frame, form="10-Q"):
-    return {"val": val, "frame": frame, "form": form}
-
-
-FACTS = {"facts": {"us-gaap": {
-    "CashAndCashEquivalentsAtCarryingValue": {"units": {"USD": [
-        _fact(50, "CY2024Q4I", "10-K"), _fact(60, "CY2025Q1I"), _fact(55, "CY2025Q2I"), _fact(70, "CY2025Q3I")]}},
-    "LongTermDebtNoncurrent": {"units": {"USD": [_fact(200, "CY2025Q2I"), _fact(190, "CY2025Q3I")]}},
-    "LongTermDebtCurrent": {"units": {"USD": [_fact(10, "CY2025Q3I")]}},
-    # The company switched revenue tags: the first one with quarterly values wins, the older tag is ignored.
-    "Revenues": {"units": {"USD": [_fact(100, "CY2024Q1"), _fact(110, "CY2024Q2"), _fact(120, "CY2024Q3"),
-                                   _fact(470, "CY2024", "10-K"), _fact(125, "CY2025Q1")]}},
-    "SalesRevenueNet": {"units": {"USD": [_fact(1, "CY2019Q1")]}},
-    "NetIncomeLoss": {"units": {"USD": [_fact(-5, "CY2025Q1"), _fact(8, "CY2025Q2"), {"val": 9, "form": "10-Q"}]}},
-}}}
-
-
-def test_financials_parse_picks_tags_and_derives_q4():
-    rows = {r["period"]: r for r in financials.parse(FACTS)}
-    assert rows["CY2024Q4"]["revenue"] == 470 - 100 - 110 - 120
-    assert rows["CY2024Q4"]["cash"] == 50
-    assert rows["CY2025Q1"]["net_income"] == -5 and rows["CY2025Q1"]["revenue"] == 125
-    # Debt from its two parts where the company tags no total; no debt figure for quarters without the long-term part.
-    assert rows["CY2025Q3"]["debt"] == 190 + 10
-    assert rows["CY2025Q2"]["debt"] == 200
-    assert rows["CY2025Q1"]["debt"] is None
-    # A fact with no frame isn't placed in any quarter, and nothing is filled in for missing figures.
-    assert rows["CY2025Q3"]["net_income"] is None and rows["CY2025Q3"]["revenue"] is None
-    assert rows["CY2025Q3"]["period_end"] == date(2025, 9, 30)
-
-
-def test_financials_parse_keeps_latest_quarters_and_handles_no_facts():
-    assert financials.parse({"facts": {}}) == []
-    assert len(financials.parse(FACTS, keep=3)) == 3
-    assert financials.parse(FACTS, keep=3)[-1]["period"] == "CY2025Q3"
-
-
-def test_q4_not_derived_without_all_three_quarters():
-    facts = {"facts": {"us-gaap": {"Revenues": {"units": {"USD": [
-        _fact(100, "CY2024Q1"), _fact(120, "CY2024Q3"), _fact(470, "CY2024", "10-K")]}}}}}
-    assert "CY2024Q4" not in {r["period"] for r in financials.parse(facts)}
 
 
 def test_sync_marks_cut_off_runs_interrupted(db, monkeypatch):
