@@ -1,9 +1,13 @@
 // Consent screen. The middleware sends signed-out visitors to /login first and brings them back here.
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { checkAuthorize } from "@/lib/oauth";
 
 export const dynamic = "force-dynamic";
+// The proxy in front (caddy/Caddyfile) sends Referrer-Policy: no-referrer, under which the browser posts this form with
+// "Origin: null". same-origin keeps the real origin on the post (and still sends nothing to other sites).
+export const metadata: Metadata = { referrer: "same-origin" };
 
 const FIELDS = ["client_id", "redirect_uri", "state", "response_type", "code_challenge", "code_challenge_method", "resource", "scope"];
 
