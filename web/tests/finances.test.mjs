@@ -1,7 +1,7 @@
 // Tests for the company finances lines in lib/v2/gapsCore.ts: the bank note and the off-calendar quarter end.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bankFinanceNote, offCalendarEnd } from "../lib/v2/gapsCore.ts";
+import { FIN_PARSER_VERSION, bankFinanceNote, financeDashNote, financesStale, offCalendarEnd } from "../lib/v2/gapsCore.ts";
 
 test("a bank's missing cash or debt is explained, not dashed", () => {
   assert.equal(bankFinanceNote(true, true, false), "Banks report debt differently, so it isn't shown.");
@@ -18,4 +18,13 @@ test("a quarter that doesn't end with the calendar's shows its own end", () => {
   assert.equal(offCalendarEnd("CY2025Q4", "2025-12-27"), null);         // Apple's 52-week quarter, within a week
   assert.equal(offCalendarEnd("CY2025Q1", "2025-02-28"), "Feb 28");
   assert.equal(offCalendarEnd("CY2025Q1", "nonsense"), null);
+});
+
+test("figures from an older parser are being read again, so a blank isn't called unreported", () => {
+  assert.equal(financesStale(FIN_PARSER_VERSION - 1), true);
+  assert.equal(financesStale(FIN_PARSER_VERSION), false);
+  assert.equal(financesStale(null), false);        // never read, or the column isn't there yet
+  assert.equal(financeDashNote(true, true), "Some figures are being read again and fill in with one of the next syncs.");
+  assert.match(financeDashNote(true, false), /^A dash means/);
+  assert.match(financeDashNote(false, true), /^A dash means/);
 });

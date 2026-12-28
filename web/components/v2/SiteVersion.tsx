@@ -57,7 +57,7 @@ export default function SiteVersion() {
   const line = s ? versionLine(state, s.running, s.latest, s.github_error) : "Checking…";
   // A finished request older than a day is history, not news.
   const recent = s?.request && (open || (s.request.finished_at && Date.now() - Date.parse(s.request.finished_at) < 864e5));
-  const progress = requestLine(recent ? s!.request : null, restarting);
+  const progress = requestLine(recent ? s!.request : null, restarting, s?.running ?? null);
   return (
     <div className="v-card v-panel">
       <div className="v-panel__head">

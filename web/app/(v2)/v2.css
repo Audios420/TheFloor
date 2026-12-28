@@ -166,12 +166,16 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-li__main { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .v-li__main b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v-li__main small { font-size: 12px; color: var(--sec); }
+/* A title with a long name and an amount: the name wraps, the amount stays whole on one line. */
+.v-li__main b.v-li__wrap { white-space: normal; overflow-wrap: anywhere; }
+.v-li__wrap .v-muted { white-space: nowrap; }
 .v-li__end { text-align: right; flex: none; font-size: 12px; color: var(--sec); }
 .v-li__end b { display: block; font: 400 22px/1 var(--serif); color: var(--text); }
 .v-rank { width: 22px; font: 400 18px var(--serif); color: var(--sec); text-align: center; flex: none; }
 .v-li.is-grey { opacity: 0.5; }
 .v-grade { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(212, 166, 74, 0.45); color: var(--gold); font: 400 22px var(--serif); }
 .v-grade--n { font-size: 15px; }
+.v-gap { margin: 0 16px 12px; padding: 12px 14px; font-size: 13px; color: var(--sec); }
 .v-empty { padding: 20px; text-align: center; color: var(--sec); font-size: 14px; }
 
 /* member and stock pages */

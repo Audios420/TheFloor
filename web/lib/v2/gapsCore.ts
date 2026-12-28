@@ -46,6 +46,20 @@ export function stockGaps(seen: SecSeen, have: { financials: number; calls: numb
   return out;
 }
 
+/** Mirrors PARSER_VERSION in worker/floor/financials.py; change the two together. */
+export const FIN_PARSER_VERSION = 2;
+
+/** Whether a company's figures were read by an older parser, so the worker is going to read them again. */
+export function financesStale(parserVersion: number | null | undefined): boolean {
+  return typeof parserVersion === "number" && parserVersion < FIN_PARSER_VERSION;
+}
+
+/** What a dash in the finances table means: still being re-read, or not reported by the company. */
+export function financeDashNote(stale: boolean, hasBlank: boolean): string {
+  return stale && hasBlank ? "Some figures are being read again and fill in with one of the next syncs."
+    : "A dash means the company doesn't report that figure in a standard way.";
+}
+
 /** For a bank whose cash or debt isn't among its SEC figures: why, in plain words, in place of a dash. Null otherwise. */
 export function bankFinanceNote(bank: boolean, hasCash: boolean, hasDebt: boolean): string | null {
   if (!bank || (hasCash && hasDebt)) return null;

@@ -24,7 +24,14 @@ export const MONTHS = MON;
 
 export function pct(v: number | null | undefined, digits = 1): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
-  return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(digits) + "%";
+  // The sign goes by what's shown: a value that rounds to zero is "0.0%", not "−0.0%".
+  const s = Math.abs(v).toFixed(digits);
+  return (Number(s) === 0 ? "" : v > 0 ? "+" : "−") + s + "%";
+}
+
+/** A label used mid-sentence: only its first letter loses the capital, so "expires Dec 18" keeps its own. */
+export function midSentence(label: string): string {
+  return label.charAt(0).toLowerCase() + label.slice(1);
 }
 
 export function money(n: number | null | undefined): string {

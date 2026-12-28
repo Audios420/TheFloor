@@ -3,10 +3,11 @@
 // requests every minute, and a sync that's already running is shown instead of starting another.
 import { useCallback, useEffect, useState } from "react";
 import { scansLine, timingLine, type Scans } from "@/lib/v2/syncCore";
+import { isFailedLine } from "@/lib/v2/stepsCore";
 
 interface Run { id: number; kind: string; status: string; stage: string | null; progress: { done: number; total: number } | null; started_at: string; finished_at: string | null }
 interface Req { id: number; status: string; requested_at: string; picked_at: string | null; finished_at: string | null; run_id: number | null }
-interface SyncStatus { running: boolean; run: Run | null; request: Req | null; last_ok: string | null; note?: string; sources?: string[];
+interface SyncStatus { running: boolean; run: Run | null; request: Req | null; last_ok: string | null; note?: string; sources?: string[]; steps?: string[];
   last_seconds?: number | null; timings?: Record<string, number> | null; scans?: Scans | null }
 
 function ago(iso: string | null): string {
@@ -75,6 +76,8 @@ export default function SyncNow() {
       {err && <p className="v-note down">{err}</p>}
       {/* A source that failed or refused this server on the last sync, said plainly (worker/floor/sources.py). */}
       {(s?.sources || []).map((line) => <p key={line} className="v-note down">{line}</p>)}
+      {/* An outside data step that failed, or that's skipped because a setting is missing (lib/v2/stepsCore.ts). */}
+      {(s?.steps || []).map((line) => <p key={line} className={`v-note${isFailedLine(line) ? " down" : ""}`}>{line}</p>)}
       {s && !active && timingLine(s.last_seconds, s.timings) && <p className="v-note">{timingLine(s.last_seconds, s.timings)}</p>}
       {s && scansLine(s.scans) && <p className="v-note">{scansLine(s.scans)}</p>}
       <p className="v-note">Fetches new filings, prices and outside data now instead of waiting for the next 6-hourly sync. A sync usually takes several minutes, and you can leave this screen while it runs. Scanned paper filings are read separately in the background, so a sync doesn't wait for them.</p>

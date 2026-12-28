@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 API = "https://api.congress.gov/v3"
 HEARING_DAYS = 30
 TYPES = {"Hearing", "Markup"}
+SENATE_TYPES = TYPES | {"Meeting"}  # Congress.gov lists every Senate meeting, hearings included, as "Meeting"
 DEAD = {"Canceled", "Cancelled", "Postponed"}
 
 
@@ -42,6 +43,13 @@ def parent_committee(system_code: str | None) -> str | None:
     if not system_code or len(system_code) < 4:
         return None
     return system_code[:4].upper()
+
+
+def congresses(since: date, today: date) -> list[int]:
+    """Newest first, so upcoming hearings don't wait behind years of old ones. The next Congress is asked for from
+    December before it sits, when its first meetings can be on the calendar."""
+    last = congress_for(today + timedelta(days=45))
+    return list(range(last, congress_for(since) - 1, -1))
 
 
 def parse_meeting(d: dict) -> dict:
@@ -81,28 +89,35 @@ def sync(c, s: PoliteSession, since: date, budget: int = 1500) -> dict:
         return {"skipped": "no CONGRESS_API_KEY or DATA_GOV_API_KEY"}
     known = {r["event_id"]: r["api_updated"] for r in c.execute("SELECT event_id, api_updated FROM hearings")}
     out = {"listed": 0, "fetched": 0, "errors": 0}
-    todo: list[str] = []
-    for congress in range(congress_for(since), congress_for(date.today()) + 1):
+    todo: list[tuple[str, str | None]] = []   # address, and the list's own update time
+    for congress in congresses(since, date.today()):
         for chamber in ("house", "senate"):
             offset = 0
             while True:
                 r = s.get(f"{API}/committee-meeting/{congress}/{chamber}",
                           params={"api_key": key, "format": "json", "limit": 250, "offset": offset})
+                if r.status_code == 404:  # a Congress with nothing listed yet
+                    break
                 r.raise_for_status()
                 items = r.json().get("committeeMeetings") or []
                 for it in items:
                     out["listed"] += 1
                     eid = str(it.get("eventId"))
                     if known.get(eid) != it.get("updateDate"):
-                        todo.append(it.get("url") or f"{API}/committee-meeting/{congress}/{chamber}/{eid}")
+                        todo.append((it.get("url") or f"{API}/committee-meeting/{congress}/{chamber}/{eid}", it.get("updateDate")))
                 if len(items) < 250:
                     break
                 offset += 250
-    for url in todo[:budget]:
+    for url, updated in todo[:budget]:
         try:
             r = s.get(url.split("?")[0], params={"api_key": key, "format": "json"})
             r.raise_for_status()
-            save_meeting(c, parse_meeting(r.json()["committeeMeeting"]))
+            row = parse_meeting(r.json()["committeeMeeting"])
+            # Kept as the list gives it, because that's what the next sync compares: the meeting's own page can write the
+            # same time another way, and every meeting would then be fetched again on every sync.
+            row["api_updated"] = updated or row["api_updated"]
+            with c.transaction():  # a row the database turns down undoes itself, not the ones before it
+                save_meeting(c, row)
             out["fetched"] += 1
         except Exception as e:  # one bad meeting shouldn't stop the rest
             out["errors"] += 1
@@ -120,7 +135,8 @@ class HearingIndex:
     def __init__(self, hearings: list[dict]):
         self.by: dict[str, list[tuple[date, dict]]] = {}
         for h in hearings:
-            if not h["starts_at"] or h["meeting_type"] not in TYPES or h["status"] in DEAD:
+            types = SENATE_TYPES if h["chamber"] == "Senate" else TYPES
+            if not h["starts_at"] or h["meeting_type"] not in types or h["status"] in DEAD:
                 continue
             for cid in h["committee_ids"]:
                 self.by.setdefault(cid, []).append((h["starts_at"].date(), h))

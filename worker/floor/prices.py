@@ -12,6 +12,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 
 from .net import PoliteSession
+from .redact import redact
 
 log = logging.getLogger(__name__)
 
@@ -169,7 +170,7 @@ def update_ticker(c, session: PoliteSession, ticker: str) -> str:
                 status = "ok"
         err = None
     except Exception as e:  # keep going; one bad symbol shouldn't stop a sync
-        status, err = "error", str(e)[:500]
+        status, err = "error", redact(e)[:500]
         log.warning("Price fetch failed for %s: %s", ticker, e)
     c.execute("""INSERT INTO price_meta (ticker, last_fetched, status, error) VALUES (%s, now(), %s, %s)
                  ON CONFLICT (ticker) DO UPDATE SET last_fetched = now(), status = EXCLUDED.status, error = EXCLUDED.error""",

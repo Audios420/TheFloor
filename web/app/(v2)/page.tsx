@@ -45,7 +45,7 @@ export default function TodayPage() {
   const tape = data?.tape || [];
   return (
     <>
-      {/* Floats at the top of the screen (zero height), so it never moves the list or covers a control. */}
+      {/* A fixed-height rail above the title, so what it shows never moves the list. */}
       <LiveBar live={live} onShow={showNew} />
       <header className="v-head">
         <p className="v-eyebrow">{DAYS[now.getDay()]}, {MONTHS[now.getMonth()]} {now.getDate()} · The Floor</p>

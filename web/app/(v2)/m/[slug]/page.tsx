@@ -180,9 +180,10 @@ export default function MemberPage() {
           {m.flagged && m.flagged.length > 0 && (
             <section className="v-section">
               <header className="v-section__head"><h2>Flagged timing</h2></header>
-              <div className="v-stack">{m.flagged.map((t: V2Trade) => <TradeCard key={t.id} t={t} hideMember />)}</div>
-              <p className="v-note">{FLAGS_NOTE}{" "}
-                {[...new Set(m.flagged.flatMap((t: V2Trade) => (t.flags || []).map((f) => f.kind)))].map((k) => FLAG_CAVEAT[k]).filter(Boolean).join(" ")}</p>
+              <div className="v-stack">{m.flagged.map((t: V2Trade) => <TradeCard key={t.id} t={t} hideMember />)}
+                <p className="v-note" style={{ margin: 0 }}>{FLAGS_NOTE}{" "}
+                  {[...new Set(m.flagged.flatMap((t: V2Trade) => (t.flags || []).map((f) => f.kind)))].map((k) => FLAG_CAVEAT[k]).filter(Boolean).join(" ")}</p>
+              </div>
             </section>
           )}
 
@@ -208,7 +209,8 @@ export default function MemberPage() {
                 {prof.history.slice(0, 15).map((t) => (
                   <div key={t.id} className="v-card v-li">
                     <div className="v-li__main">
-                      <b>{PAST[t.type]} {t.ticker ? <Link href={`/s/${t.ticker}`} className="v-tick">{t.ticker}</Link> : (t.name || t.asset)} <span className="v-muted">{shortRange(t.low, t.high)}</span></b>
+                      {/* A bond's long name wraps; the amount never breaks or gets cut. */}
+                      <b className="v-li__wrap">{PAST[t.type]} {t.ticker ? <Link href={`/s/${t.ticker}`} className="v-tick">{t.ticker}</Link> : (t.name || t.asset)} <span className="v-muted">{shortRange(t.low, t.high)}</span></b>
                       <small>Disclosed {day(t.disclosed)} · traded {day(t.traded)}{OWNER_LABEL[t.owner] ? ` · ${OWNER_LABEL[t.owner]}` : ""}{t.option ? ` · ${t.option} option` : ""}{t.source === "ocr" ? " · Scanned" : ""}</small>
                     </div>
                     {t.chg_disc !== null && t.chg_disc !== undefined && !t.option && <div className="v-li__end"><b className={t.chg_disc >= 0 ? "up" : "down"}>{pct(t.chg_disc)}</b>since disclosed</div>}

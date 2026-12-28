@@ -44,7 +44,7 @@ export default function PaperAccountPage() {
     <>
       <div className="v-row" style={{ marginTop: 0 }}><Link href="/paper" className="v-back">‹ Paper trading</Link></div>
       <ErrorLine text={d.error || err} />
-      {!a ? <Skeleton n={2} h={120} /> : (
+      {!a ? <div className="v-stack"><Skeleton n={2} h={120} /></div> : (
         <>
           <header className="v-head">
             <p className="v-eyebrow">Since {since(a.started_at)} · started with {usd(a.starting_cash)}</p>

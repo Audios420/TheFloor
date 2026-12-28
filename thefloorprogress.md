@@ -382,6 +382,23 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
       day they bought"). It's what the member got, so it must never feed the grade, top traders or the Floor Score.
     - Members list: members with nothing measured yet get their own list with the first date. Under 10 buys shows "4/10".
     - `STATS_VERSION` 8, so the worker fills the new figures once at start.
+45. **Outside data that never arrived** (2026-12-28, branch `claude/data-gaps`). Revenue was blank for MSFT, AAPL, JPM and FDX,
+    government contracts were empty for everyone, and nothing on the site said why.
+    - **Never cast a `kv` value to a date in a query over `kv`.** Postgres may test it on rows with other keys, which hold numbers
+      and objects, and the whole step stops. `contracts.py` and `donors.py` now compare the ISO date as text.
+    - `financials.py` reads the most-traded companies first, whether never read or due again after a parser fix.
+    - `names.py`: "& Company" endings are dropped whole, `SPELLINGS` fixes JPMorgan, and `exact_name` lets lobbying match a common
+      word like Apple only to a client with that very name. Contracts, donors and hearings still skip those names, because
+      their sources would mix in other companies, so Apple's contracts stay blank.
+    - `donors.py` reads a company's gifts right after its PACs. `hearings.py` reads the newest Congress first, counts Senate
+      meetings (typed "Meeting") and keeps the list's update time, so unchanged meetings aren't fetched again.
+    - `floor/steps.py` stores how each outside step went (kv `steps`), and Settings > Data and updates says which failed or are
+      skipped and why (`web/lib/v2/stepsCore.ts`). The raw error text never goes to a page.
+    - `floor/redact.py` keeps API keys out of errors, logs and stored sync runs, and cleans the runs already stored. Requests
+      must go through `net.PoliteSession`, and error text is wrapped in `redact()` where it's stored.
+    - `FIN_PARSER_VERSION` in `web/lib/v2/gapsCore.ts` mirrors `PARSER_VERSION` in `financials.py`; change them together.
+    - Layout: cards and notes keep their side margin, long bond names wrap so the amount shows, and the sync line has its own
+      space above the page title.
 
 ## Server status (2026-12-27)
 

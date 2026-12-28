@@ -20,7 +20,7 @@ import os
 from datetime import date
 
 from .flagstore import replace_flags
-from .names import core_name, words
+from .names import company_name, core_name, words
 from .net import PoliteSession
 
 log = logging.getLogger(__name__)
@@ -97,15 +97,46 @@ def find_pacs(fec: Fec, ticker: str, company: str) -> list[dict]:
     return list(found.values())
 
 
+def cycles_since(since: date) -> list[int]:
+    return sorted({cycle_of(since), *range(cycle_of(since), cycle_of(date.today()) + 1, 2)})
+
+
+def store_gifts(c, fec: Fec, committee_id: str, cycles: list[int]) -> int:
+    """One PAC's gifts per member campaign and cycle, replacing what's stored."""
+    rows, pg = [], 1
+    while True:
+        j = fec.get("/schedules/schedule_b/by_recipient_id/", committee_id=committee_id, cycle=cycles, per_page=100, page=pg)
+        rows += j.get("results", [])
+        if pg >= (j.get("pagination") or {}).get("pages", 1):
+            break
+        pg += 1
+    c.execute("DELETE FROM pac_gifts WHERE committee_id = %s", (committee_id,))
+    for g in rows:
+        if g.get("recipient_id") and g.get("cycle"):
+            c.execute("""INSERT INTO pac_gifts (committee_id, recipient_id, cycle, total, n) VALUES (%s,%s,%s,%s,%s)
+                         ON CONFLICT (committee_id, recipient_id, cycle) DO UPDATE SET total = EXCLUDED.total, n = EXCLUDED.n""",
+                      (committee_id, g["recipient_id"], int(g["cycle"]), float(g.get("total") or 0), g.get("count")))
+    _mark(c, "fec_gifts_at:" + committee_id)
+    return len(rows)
+
+
+def _mark(c, key: str) -> None:
+    c.execute("INSERT INTO kv (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+              (key, json.dumps(date.today().isoformat())))
+
+
+MAX_ERRORS = 5   # in a row: the site is down or refusing, so leave the rest for the next sync
+
+
 def sync(c, s: PoliteSession, since: date, budget: int = 600) -> dict:
     key = api_key()
     if not key:
         return {"skipped": "no FEC_API_KEY or DATA_GOV_API_KEY"}
     fec = Fec(s, key, budget)
-    out = {"member_committees": 0, "companies_checked": 0, "pacs": 0, "gift_rows": 0}
+    out = {"member_committees": 0, "companies_checked": 0, "pacs": 0, "gift_rows": 0, "errors": 0}
     try:
         if not c.execute("SELECT 1 FROM fec_member_committees LIMIT 1").fetchone() or \
-                c.execute("SELECT 1 FROM kv WHERE key = 'fec_members_at' AND (value #>> '{}')::date < current_date - 30").fetchone():
+                c.execute("SELECT 1 FROM kv WHERE key = 'fec_members_at' AND value #>> '{}' < (current_date - 30)::text").fetchone():
             out["member_committees"] = sync_member_committees(c, fec)
             c.execute("INSERT INTO kv (key, value) VALUES ('fec_members_at', %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
                       (json.dumps(date.today().isoformat()),))
@@ -115,43 +146,41 @@ def sync(c, s: PoliteSession, since: date, budget: int = 600) -> dict:
             SELECT t.ticker, s.name FROM trades t JOIN securities s ON s.ticker = t.ticker
             WHERE t.trade_date >= %s AND s.name IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM kv WHERE key = 'fec_pac_checked:' || t.ticker
-                              AND (value #>> '{}')::date > current_date - 90)
+                              AND value #>> '{}' > (current_date - 90)::text)  -- text, not ::date: see contracts.sync
             GROUP BY t.ticker, s.name ORDER BY count(*) DESC""", (since,)).fetchall()
+        # Each company's gifts are read right after its PACs are found, so the most-traded stocks have flags after the first
+        # sync instead of after every company has been looked up.
+        cycles, failed = cycles_since(since), 0
         for r in todo:
-            pacs = find_pacs(fec, r["ticker"], r["name"])
-            c.execute("DELETE FROM company_pacs WHERE ticker = %s AND method = 'auto'", (r["ticker"],))
-            for p in pacs:
-                c.execute("""INSERT INTO company_pacs (ticker, committee_id, pac_name, method) VALUES (%s,%s,%s,'auto')
-                             ON CONFLICT DO NOTHING""", (r["ticker"], p["committee_id"], p["name"]))
-            c.execute("INSERT INTO kv (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
-                      ("fec_pac_checked:" + r["ticker"], json.dumps(date.today().isoformat())))
-            out["companies_checked"] += 1
-            out["pacs"] += len(pacs)
-            c.commit()
-        # Gifts per PAC for the cycles we cover, refreshed weekly.
-        cycles = sorted({cycle_of(since), *range(cycle_of(since), cycle_of(date.today()) + 1, 2)})
+            try:
+                pacs = find_pacs(fec, r["ticker"], company_name(r["ticker"], r["name"]))
+                c.execute("DELETE FROM company_pacs WHERE ticker = %s AND method = 'auto'", (r["ticker"],))
+                for p in pacs:
+                    c.execute("""INSERT INTO company_pacs (ticker, committee_id, pac_name, method) VALUES (%s,%s,%s,'auto')
+                                 ON CONFLICT DO NOTHING""", (r["ticker"], p["committee_id"], p["name"]))
+                _mark(c, "fec_pac_checked:" + r["ticker"])
+                out["companies_checked"] += 1
+                out["pacs"] += len(pacs)
+                c.commit()
+                for p in pacs:
+                    out["gift_rows"] += store_gifts(c, fec, p["committee_id"], cycles)
+                    c.commit()
+                failed = 0
+            except BudgetSpent:
+                raise
+            except Exception as e:  # one company's lookup shouldn't stop the rest
+                c.rollback()
+                out["errors"] += 1
+                failed += 1
+                log.warning("FEC lookup for %s failed: %s", r["ticker"], e)
+                if failed >= MAX_ERRORS:
+                    raise
+        # Gifts not read yet (the budget ran out between the two) or more than a week old.
         pacs = c.execute("""SELECT DISTINCT committee_id FROM company_pacs cp
                             WHERE NOT EXISTS (SELECT 1 FROM kv WHERE key = 'fec_gifts_at:' || cp.committee_id
-                                              AND (value #>> '{}')::date > current_date - 7)""").fetchall()
+                                              AND value #>> '{}' > (current_date - 7)::text)""").fetchall()
         for p in pacs:
-            rows = []
-            pg = 1
-            while True:
-                j = fec.get("/schedules/schedule_b/by_recipient_id/", committee_id=p["committee_id"], cycle=cycles,
-                            per_page=100, page=pg)
-                rows += j.get("results", [])
-                if pg >= (j.get("pagination") or {}).get("pages", 1):
-                    break
-                pg += 1
-            c.execute("DELETE FROM pac_gifts WHERE committee_id = %s", (p["committee_id"],))
-            for g in rows:
-                if g.get("recipient_id") and g.get("cycle"):
-                    c.execute("""INSERT INTO pac_gifts (committee_id, recipient_id, cycle, total, n) VALUES (%s,%s,%s,%s,%s)
-                                 ON CONFLICT (committee_id, recipient_id, cycle) DO UPDATE SET total = EXCLUDED.total, n = EXCLUDED.n""",
-                              (p["committee_id"], g["recipient_id"], int(g["cycle"]), float(g.get("total") or 0), g.get("count")))
-            c.execute("INSERT INTO kv (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
-                      ("fec_gifts_at:" + p["committee_id"], json.dumps(date.today().isoformat())))
-            out["gift_rows"] += len(rows)
+            out["gift_rows"] += store_gifts(c, fec, p["committee_id"], cycles)
             c.commit()
     except BudgetSpent:
         out["budget_hit"] = True

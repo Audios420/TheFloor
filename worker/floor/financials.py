@@ -234,7 +234,8 @@ def mark(c, ticker: str, status: str, bank: bool = False) -> None:
                    parser_version = EXCLUDED.parser_version""", (ticker, status, bank, PARSER_VERSION))
 
 
-# Most-traded stocks first (then never-read before refreshes), so MSFT and JPM fill in before small names starting with A.
+# Most-traded stocks first, whether they were never read or are due again, so a parser fix reaches MSFT and JPM on the
+# next sync instead of after every small company has had its first read. All of them fit in a few days of syncs.
 # A company read by an older parser counts as due, so a fix reaches every company without waiting a month.
 TODO_SQL = f"""
     SELECT t.ticker FROM trades t
@@ -244,7 +245,7 @@ TODO_SQL = f"""
            OR f.parser_version < {int(PARSER_VERSION)}
            OR (f.status = 'error' AND f.fetched_at < now() - interval '1 day'))
     GROUP BY t.ticker
-    ORDER BY bool_or(f.ticker IS NULL) DESC, count(*) DESC, t.ticker"""
+    ORDER BY count(*) DESC, t.ticker"""
 
 
 def sync(c, s: PoliteSession, since: date | None = None, budget: int = 150) -> dict:

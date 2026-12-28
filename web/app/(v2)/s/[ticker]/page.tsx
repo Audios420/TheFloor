@@ -10,9 +10,9 @@ import { forget, useData } from "@/components/v2/data";
 import { ExtLine, PriceFigure, PriceTag, useRefreshWhile } from "@/components/v2/live";
 import { priceRefreshMs } from "@/lib/v2/pulseCore";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
-import { day, pct, shortRange, shortMoney } from "@/lib/format";
+import { day, midSentence, pct, shortRange, shortMoney } from "@/lib/format";
 import { safeLink, type CallItem, type Calls } from "@/lib/callsPlan";
-import { bankFinanceNote, offCalendarEnd } from "@/lib/v2/gapsCore";
+import { bankFinanceNote, financeDashNote, offCalendarEnd } from "@/lib/v2/gapsCore";
 
 interface StockT { id: number; type: "buy" | "sell" | "exchange"; amount_low: number | null; amount_high: number | null; trade_date: string | null; disclosure_date: string | null; option_kind: string | null; option_strike?: number | null; option_expiry?: string | null; slug: string; full_name: string; party: string | null; state: string | null; chamber: string }
 interface Fin { period: string; period_end: string; cash: number | null; debt: number | null; revenue: number | null; net_income: number | null }
@@ -20,6 +20,8 @@ interface Stock { ticker: string; name: string; sector: string; industry: string
   earnings?: string[]; financials?: Fin[]; calls?: Calls;
   /** The company reports a bank's balance sheet, so missing cash or debt is explained rather than dashed. */
   finBank?: boolean;
+  /** The figures were read by an older parser and are waiting to be read again, so blanks aren't final. */
+  finStale?: boolean;
   /** Why a panel is empty: still loading, or the company has none (lib/v2/gapsCore.ts). */
   gaps?: { financials?: string; calls?: string; earnings?: string };
   lobbying?: { year: number; quarter: number; amount: number; filings: number; issues: string[] }[];
@@ -96,9 +98,11 @@ function money(v: number | null): string {
 }
 
 /** Cash, debt, revenue and profit for the last four quarters from SEC filings. A missing figure shows as a dash. */
-function Financials({ rows, bank }: { rows: Fin[]; bank?: boolean }) {
+function Financials({ rows, bank, stale }: { rows: Fin[]; bank?: boolean; stale?: boolean }) {
   const last = rows.slice(-4);
-  const shown = FIN_ROWS.filter(([k]) => last.some((r) => r[k] !== null));
+  // A row that's blank throughout is left out, unless it may still fill in (a bank's cash and debt have their own note).
+  const shown = FIN_ROWS.filter(([k]) => last.some((r) => r[k] !== null) || (stale && !(bank && (k === "cash" || k === "debt"))));
+  const hasBlank = shown.some(([k]) => last.some((r) => r[k] === null));
   if (!shown.length) return null;
   const has = (k: "cash" | "debt") => shown.some(([s]) => s === k);
   const bankNote = bankFinanceNote(!!bank, has("cash"), has("debt"));
@@ -120,7 +124,7 @@ function Financials({ rows, bank }: { rows: Fin[]; bank?: boolean }) {
       </div>
       <p className="v-note">From the company's SEC filings. Revenue and profit are for the quarter; cash and long-term debt are at its end.
         {offCalendar ? " This company's quarters don't end with the calendar's, so each column is the calendar quarter it mostly covers, with the day it ended." : ""}
-        {" "}A fourth quarter is the company's full year minus its first three. A dash means the company doesn't report that figure in a standard way.</p>
+        {" "}A fourth quarter is the company's full year minus its first three. {financeDashNote(!!stale, hasBlank)}</p>
       {bankNote && <p className="v-note">{bankNote}</p>}
     </div>
   );
@@ -262,7 +266,7 @@ export default function StockPage() {
             <p className="v-note">{range === 1 ? "5-minute candles for the latest trading day, 9:30 AM to 4 PM New York time." : range === 7 ? "30-minute candles for the last five trading days, regular hours only." : "Daily candles from the day's open, high, low and close."}{prices.some((p) => p.volume) ? " Volume is below." : ""}{intraday && liveData?.volume_note ? " " + liveData.volume_note : ""} Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : !intraday && s.gaps?.earnings ? " Earnings dates: " + s.gaps.earnings : ""}</p>
           </div>
           <PaperTrade ticker={s.ticker} />
-          {s.financials?.length ? <Financials rows={s.financials} bank={s.finBank} /> : s.gaps?.financials ? <EmptyPanel title="Company finances" why={s.gaps.financials} /> : null}
+          {s.financials?.length ? <Financials rows={s.financials} bank={s.finBank} stale={s.finStale} /> : s.gaps?.financials ? <EmptyPanel title="Company finances" why={s.gaps.financials} /> : null}
           {s.calls && (s.calls.upcoming.length || s.calls.past.length) ? <CallsPanel calls={s.calls} />
             : s.gaps?.calls ? <EmptyPanel title="Shareholder calls" why={s.gaps.calls} /> : null}
           <div className="v-tiles">
@@ -278,7 +282,7 @@ export default function StockPage() {
                 <div><b>{shortCalls}</b><small>Short-dated calls</small></div>
               </div>
               {opts.slice(0, 5).map((t) => (
-                <p key={t.id} className="v-note" style={{ margin: "8px 0 0" }}>{t.full_name}: {t.type === "buy" ? "bought" : t.type === "sell" ? "sold" : "exchanged"} {optionLabel(t).toLowerCase()}, traded {day(t.trade_date)}</p>
+                <p key={t.id} className="v-note" style={{ margin: "8px 0 0" }}>{t.full_name}: {t.type === "buy" ? "bought" : t.type === "sell" ? "sold" : "exchanged"} {midSentence(optionLabel(t))}, traded {day(t.trade_date)}</p>
               ))}
               <p className="v-note">Short-dated means it expires within 60 days of the trade. Many filings leave out the strike or expiry.</p>
             </div>
@@ -293,7 +297,7 @@ export default function StockPage() {
               {s.trades.length ? s.trades.slice(0, 30).map((t) => (
                 <Link key={t.id} href={`/m/${t.slug}`} className="v-card v-li">
                   <span className={`v-badge v-badge--${t.type}`} style={{ width: 40, height: 40, fontSize: 9 }}>{t.type === "sell" ? "Sell" : t.type === "buy" ? "Buy" : "Swap"}</span>
-                  <div className="v-li__main"><b>{t.full_name}</b><small><span className={`p-${t.party || "I"}`}>{t.party || "?"}-{t.state}</span> · {shortRange(t.amount_low, t.amount_high)}{t.option_kind ? ` · ${optionLabel(t).toLowerCase()}` : ""}</small></div>
+                  <div className="v-li__main"><b>{t.full_name}</b><small><span className={`p-${t.party || "I"}`}>{t.party || "?"}-{t.state}</span> · {shortRange(t.amount_low, t.amount_high)}{t.option_kind ? ` · ${midSentence(optionLabel(t))}` : ""}</small></div>
                   <div className="v-li__end">Disclosed<br />{day(t.disclosure_date)}</div>
                 </Link>
               )) : <p className="v-empty">No trades by Congress in the last year.</p>}

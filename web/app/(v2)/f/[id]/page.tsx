@@ -33,7 +33,7 @@ export default function FilingPage() {
         <button type="button" className="v-back" onClick={() => (history.length > 1 ? router.back() : router.push("/trades"))}>‹ Back</button>
       </div>
       <ErrorLine text={error} />
-      {!f ? <Skeleton n={3} /> : (
+      {!f ? <div className="v-stack"><Skeleton n={3} /></div> : (
         <>
           <header className="v-head">
             <p className="v-eyebrow">{f.chamber} filing · {day(f.filing_date)}</p>

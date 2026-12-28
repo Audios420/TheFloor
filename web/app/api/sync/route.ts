@@ -4,11 +4,12 @@ import { NextResponse } from "next/server";
 import { one, q } from "@/lib/db";
 import { currentUser } from "@/lib/users";
 import { senateFile, sourceIssues, sources } from "@/lib/v2/sources";
+import { stepLines } from "@/lib/v2/stepsCore";
 
 export const dynamic = "force-dynamic";
 
 async function status() {
-  const [lock, run, request, lastOk, src, lastRun, scans, file] = await Promise.all([
+  const [lock, run, request, lastOk, src, lastRun, scans, file, steps] = await Promise.all([
     // The worker holds advisory lock 777 for the whole sync, so this is true only while one is really running.
     one<{ running: boolean }>(`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 777 AND granted) AS running`),
     one(`SELECT id, kind, status, stage, progress, started_at, finished_at FROM sync_runs ORDER BY id DESC LIMIT 1`),
@@ -20,12 +21,16 @@ async function status() {
       `SELECT (stats->>'seconds')::float AS seconds, stats->'timings' AS timings FROM sync_runs
        WHERE finished_at IS NOT NULL AND status = 'ok' ORDER BY id DESC LIMIT 1`),
     // The background scan reader (worker/floor/scans.py): running means it holds advisory lock 778.
+    // Named fields only: the note can also hold an error's raw text, which isn't sent to the page.
     one<{ running: boolean; value: Record<string, unknown> | null }>(
       `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 778 AND granted) AS running,
-              (SELECT value FROM kv WHERE key = 'scans') AS value`),
+              (SELECT jsonb_build_object('done', value->'done', 'total', value->'total', 'left', value->'left',
+                 'finished_at', value->'finished_at', 'refresh_due', value->'refresh_due') FROM kv WHERE key = 'scans') AS value`),
     senateFile(),
+    // How each outside data step fared (insiders, hearings, contracts...). Only the plain lines leave the server.
+    one<{ value: unknown }>(`SELECT value FROM kv WHERE key = 'steps'`),
   ]);
-  return { running: !!lock?.running, run, request, last_ok: lastOk?.at || null, sources: sourceIssues(src, file),
+  return { running: !!lock?.running, run, request, last_ok: lastOk?.at || null, sources: sourceIssues(src, file), steps: stepLines(steps?.value),
     last_seconds: lastRun?.seconds ?? null, timings: lastRun?.timings ?? null,
     scans: scans ? { ...(scans.value || {}), running: !!scans.running } : null };
 }

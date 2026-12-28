@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import alerts, analytics
 from .db import connect
+from .redact import redact
 
 log = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": f"bad request: {e}"})
         except Exception as e:
             log.exception("analytics error")
-            self._send(500, {"error": str(e)})
+            self._send(500, {"error": redact(e)})
 
     def do_POST(self):
         u = urlparse(self.path)
@@ -89,7 +90,7 @@ class Handler(BaseHTTPRequestHandler):
                                   "Data from public STOCK Act disclosures. Not investment advice.\n")
                 return self._send(200, {"sent": True})
             except Exception as e:
-                return self._send(200, {"sent": False, "reason": str(e)[:300]})
+                return self._send(200, {"sent": False, "reason": redact(e)[:300]})
         self._send(404, {"error": "not found"})
 
 

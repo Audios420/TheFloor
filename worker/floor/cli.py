@@ -28,6 +28,8 @@ STATS_VERSION = 8
 def main(argv: list[str]) -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    from .redact import protect_logs
+    protect_logs()
     cmd = argv[1] if len(argv) > 1 else "sync"
     if cmd == "migrate":
         db.migrate()

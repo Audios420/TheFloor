@@ -15,7 +15,7 @@ import os
 from datetime import date, timedelta
 
 from .flagstore import replace_flags
-from .names import core_name
+from .names import company_name, core_name
 from .net import PoliteSession
 
 log = logging.getLogger(__name__)
@@ -55,16 +55,18 @@ def sync(c, s: PoliteSession, since: date, budget: int = 400) -> dict:
         return {"skipped": "USASPENDING_ENABLED=0"}
     used, out = 0, {"companies": 0, "quarters": 0, "errors": 0}
     start = date(since.year - 1, 10, 1)
+    # The check date is compared as text (YYYY-MM-DD sorts by date). Postgres may test it on every kv row before it looks
+    # at the key, and kv also holds numbers and objects: a ::date cast there stopped this step on every sync.
     todo = c.execute("""
         SELECT t.ticker, max(s.name) AS name FROM trades t JOIN securities s ON s.ticker = t.ticker
         WHERE t.trade_date >= %s AND s.name IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM kv WHERE key = 'usas:' || t.ticker AND (value #>> '{}')::date > current_date - 7)
+          AND NOT EXISTS (SELECT 1 FROM kv WHERE key = 'usas:' || t.ticker AND value #>> '{}' > (current_date - 7)::text)
         GROUP BY t.ticker ORDER BY count(*) DESC""", (since,)).fetchall()
     for r in todo:
         if used >= budget:
             out["budget_hit"] = True
             break
-        core = core_name(r["name"])
+        core = core_name(company_name(r["ticker"], r["name"]))
         if not core:
             continue
         body = {"group": "quarter", "filters": {"recipient_search_text": [core], "award_type_codes": CONTRACTS,
