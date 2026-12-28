@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { plan, type EventRow } from "@/lib/callsPlan";
 import { one, q, userId } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -6,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ ticker: string }> }) {
   const ticker = (await params).ticker.toUpperCase();
   const uid = await userId();
-  const [sec, prices, trades, watch, lobbying, contracts, earnings, financials] = await Promise.all([
+  const [sec, prices, trades, watch, lobbying, contracts, earnings, financials, events, reports] = await Promise.all([
     one(`SELECT name, sector, industry FROM securities WHERE ticker = $1`, [ticker]),
     // A year of daily candles; the page shows 3 months, 6 months or the year.
     q(`SELECT d, close, open, high, low, volume::float AS volume FROM prices WHERE ticker = $1 AND d >= current_date - 366 ORDER BY d`, [ticker]),
@@ -22,6 +23,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tic
     // Earnings report dates (SEC 8-K item 2.02) and quarterly figures (SEC company facts), where the worker has them.
     q(`SELECT d FROM earnings_dates WHERE ticker = $1 AND d >= current_date - 366 ORDER BY d`, [ticker]),
     q(`SELECT period, period_end, cash, debt, revenue, net_income FROM financials WHERE ticker = $1 ORDER BY period_end`, [ticker]),
+    // Earnings calls and annual meetings found in SEC filings (worker/floor/calls.py), and report dates for estimates.
+    q<EventRow>(`SELECT kind, to_char(event_date, 'YYYY-MM-DD') AS event_date, time_text, starts_at, url, source_url
+                 FROM company_events WHERE ticker = $1 AND event_date >= current_date - 400 ORDER BY event_date`, [ticker]),
+    q<{ d: string }>(`SELECT to_char(d, 'YYYY-MM-DD') AS d FROM earnings_dates WHERE ticker = $1 AND d >= current_date - 400 ORDER BY d`, [ticker]),
   ]);
   if (!sec && trades.length === 0) {
     const any = await one(`SELECT asset FROM trades WHERE ticker = $1 LIMIT 1`, [ticker]);
@@ -30,5 +35,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tic
   const fallbackName = sec?.name || (await one(`SELECT asset FROM trades WHERE ticker = $1 ORDER BY id DESC LIMIT 1`, [ticker]))?.asset;
   return NextResponse.json({ ticker, name: fallbackName || ticker, sector: sec?.sector || "Other", industry: sec?.industry || null,
     prices, trades, watching: !!watch?.enabled, lobbying: lobbying.reverse(), contracts: contracts.reverse(),
-    earnings: earnings.map((e) => e.d), financials });
+    earnings: earnings.map((e) => e.d), financials,
+    // New York's date decides what counts as upcoming, since US calls are scheduled in its time.
+    calls: plan(events, reports.map((r) => r.d), new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())) });
 }

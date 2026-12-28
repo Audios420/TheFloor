@@ -75,7 +75,7 @@ To backfill from a different date, change `BACKFILL_FROM` in `.env`, run `docker
 - `DATA_GOV_API_KEY` and `SEC_USER_AGENT`: optional outside data for the context flags ("Before a hearing", "Company PAC
   donor", "Insiders bought too"). One free api.data.gov key covers Congress.gov and the FEC; the SEC only asks for a name
   and contact email. Each step is skipped while its setting is empty. Run `docker compose up -d worker` after setting them.
-  `SEC_USER_AGENT` also turns on earnings dates ("Before earnings") and the company finances panel on stock pages. Lobbying (lda.gov) and federal contracts
+  `SEC_USER_AGENT` also turns on earnings dates ("Before earnings"), the company finances panel and the shareholder calls panel (earnings calls and annual meetings, from 8-K press releases and proxy statements) on stock pages. Lobbying (lda.gov) and federal contracts
   (usaspending.gov) need no key and run by default; `LDA_ENABLED=0` or `USASPENDING_ENABLED=0` turns either off.
 
 ## Deploy (this server)
