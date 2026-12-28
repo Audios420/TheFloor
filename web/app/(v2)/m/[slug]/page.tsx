@@ -90,7 +90,7 @@ export default function MemberPage() {
             </div>
             {prof && series ? (
               <>
-                <LineChart a={norm(series.m)} b={norm(series.s)} label={`Estimated portfolio against the S&P 500, ${period}`} />
+                <LineChart a={norm(series.m)} b={norm(series.s)} dates={series.d} unit="pct" aName="Portfolio" bName="S&P 500" label={`Estimated portfolio against the S&P 500, ${period}`} />
                 <div className="v-keys">
                   <span><i style={{ background: "var(--gold)" }} />Estimated portfolio <b className={(prof.ret[period] ?? 0) >= 0 ? "up" : "down"}>{pct(prof.ret[period])}</b></span>
                   <span><i style={{ background: "var(--sec)" }} />S&amp;P 500 <b>{pct(prof.spy[period])}</b></span>

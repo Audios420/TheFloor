@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
 import { FLAGS_NOTE } from "@/components/v2/flags";
+import { LiveBar, toTop, useMarks, usePulse } from "@/components/v2/live";
 
 const FILTERS = [
   { v: "all", label: "All" }, { v: "buy", label: "Buys" }, { v: "sell", label: "Sells" }, { v: "senate", label: "Senate" },
@@ -30,17 +31,27 @@ function Trades() {
   const [sheet, setSheet] = useState(false);
   const req = useRef(0);
 
-  const load = useCallback(async (offset: number) => {
+  const load = useCallback(async (offset: number): Promise<V2Trade[] | null> => {
     const id = ++req.current;
     try {
       const qs = new URLSearchParams({ f, sort, q: query.trim(), offset: String(offset) });
       const d = await api<{ trades: V2Trade[]; more: boolean; next: number; note?: string | null }>("/api/v2/trades?" + qs);
-      if (id !== req.current) return;
+      if (id !== req.current) return null;
       if (!offset) setNote(d.note || null);
       setRows((prev) => (offset ? [...(prev || []), ...d.trades] : d.trades));
       setMore(d.more); setNext(d.next); setErr("");
-    } catch (e) { if (id === req.current) setErr((e as Error).message); }
+      return d.trades;
+    } catch (e) { if (id === req.current) setErr((e as Error).message); return null; }
   }, [f, sort, query]);
+
+  // New trades wait behind a pill; the list changes only when it's tapped, then the new cards are marked.
+  const live = usePulse();
+  const fresh = useMarks<number>();
+  const showNew = async () => {
+    const before = (rows || []).map((t) => t.id), floor = live.baseId ?? Infinity;
+    const got = await load(0);
+    if (got) { fresh.mark(before, got.map((t) => t.id).filter((id) => id > floor)); toTop(); }
+  };
 
   useEffect(() => {
     const t = setTimeout(() => { setRows(null); load(0); }, query ? 250 : 0);
@@ -55,6 +66,8 @@ function Trades() {
 
   return (
     <>
+      {/* Floats at the top of the screen (zero height), so it never moves the list or covers a control. */}
+      <LiveBar live={live} onShow={showNew} />
       <header className="v-head">
         <p className="v-eyebrow">Every disclosure</p>
         <h1 className="v-title">Trades</h1>
@@ -72,7 +85,7 @@ function Trades() {
       <ErrorLine text={err} />
       {note && rows !== null && <p className="v-card v-gap" role="status">{note}</p>}
       <div className="v-stack">
-        {rows === null ? <Skeleton n={4} /> : rows.length ? rows.map((t) => <TradeCard key={t.id} t={t} />) : !note && <p className="v-empty">No trades match.</p>}
+        {rows === null ? <Skeleton n={4} /> : rows.length ? rows.map((t) => <TradeCard key={t.id} t={t} className={fresh.is(t.id) ? "v-new" : undefined} />) : !note && <p className="v-empty">No trades match.</p>}
       </div>
       {more && <div className="v-row" style={{ justifyContent: "center" }}><button type="button" className="v-btn" onClick={() => load(next)}>Load more</button></div>}
       <Footer note={sort === "score" ? "Highest Floor Score lists buys disclosed in the last 60 days." : f === "flagged" ? FLAGS_NOTE : undefined} />

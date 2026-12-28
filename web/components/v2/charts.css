@@ -1,0 +1,55 @@
+/* Chart motion and scrubbing for LineChart and CandleChart (components/v2). The base look stays in v2.css; this file
+   adds the draw-in and the readout. Only opacity, transform and stroke-dashoffset animate. Every animation fills
+   "backwards" only, so the resting state is the plain finished chart: with motion turned off it simply shows. */
+
+.vc { position: relative; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.vc > .v-chart { cursor: crosshair; }
+.vc > .v-chart:focus { outline: none; }
+.vc > .v-chart:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 8px; }
+
+/* Draw-in: the gold line draws left to right, the dashed comparison and the fill fade in behind it, dots pop in last. */
+.vc .v-chart__a { stroke-dasharray: none; stroke-dashoffset: 0; animation: vc-draw 0.6s cubic-bezier(0.45, 0.05, 0.25, 1) backwards; }
+.vc .v-chart__b { animation: vc-fade 0.4s ease-out 0.15s backwards; }
+.vc .v-chart__area { animation: vc-fade 0.4s ease-out 0.25s backwards; }
+.vc .v-chart__dot { transform-box: fill-box; transform-origin: center; animation: vc-pop 0.3s cubic-bezier(0.3, 1.5, 0.5, 1) 0.48s backwards; }
+
+/* Candles rise in from left to right (each element's --d is its place across, 0 to 1); volume grows from the floor. */
+.vc .vc-c { transform-box: fill-box; transform-origin: center; animation: vc-rise 0.26s ease-out backwards; animation-delay: calc(var(--d, 0) * 0.36s); }
+.vc .v-candles__vol { transform-box: fill-box; transform-origin: center bottom; animation: vc-grow 0.26s ease-out backwards; animation-delay: calc(var(--d, 0) * 0.36s + 0.04s); }
+.vc .v-candles__earn { animation: vc-fade 0.3s ease-out 0.3s backwards; }
+
+/* Until the chart is on screen the draw-in holds at its first frame (set by LineChart's IntersectionObserver). */
+.vc.is-wait svg * { animation-play-state: paused; }
+
+@keyframes vc-draw { from { stroke-dasharray: 1 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1 1; stroke-dashoffset: 0; } }
+@keyframes vc-fade { from { opacity: 0; } }
+@keyframes vc-pop { from { opacity: 0; transform: scale(0.2); } }
+@keyframes vc-rise { from { opacity: 0; transform: scaleY(0.2); } }
+@keyframes vc-grow { from { opacity: 0; transform: scaleY(0); } }
+
+/* Scrubbing: a thin guide, a dot on the point, and a small readout that moves with transform only. */
+.vc-scrub { opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+.vc.is-scrub .vc-scrub { opacity: 1; transition-duration: 0.08s; }
+.vc-scrub__guide { stroke: rgba(237, 234, 226, 0.42); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.vc-scrub__dot { fill: var(--gold, #D4A64A); stroke: var(--bg, #070A12); stroke-width: 2; vector-effect: non-scaling-stroke; }
+
+.vc-tip {
+  position: absolute; top: 4px; left: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity 0.25s ease;
+  will-change: transform, opacity; contain: layout paint style;
+  max-width: min(230px, 76%); padding: 6px 9px; border-radius: 10px;
+  background: rgba(10, 13, 22, 0.92); border: 1px solid rgba(212, 166, 74, 0.32); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  font: 500 11px/1.35 var(--sans, system-ui, sans-serif); color: var(--sec, #8D93A3); white-space: nowrap;
+}
+.vc.is-scrub .vc-tip { opacity: 1; transition-duration: 0.08s; }
+.vc-tip.is-low { top: auto; bottom: var(--vc-low, 4px); }
+.vc-tip__when { display: block; letter-spacing: 0.02em; }
+.vc-tip__main { display: block; font: 600 14px/1.25 var(--mono, ui-monospace, monospace); color: var(--text, #EDEAE2); }
+.vc-tip__row { display: block; font-family: var(--mono, ui-monospace, monospace); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
+.vc-tip__note { font-family: var(--sans, system-ui, sans-serif); color: var(--gold, #D4A64A); white-space: normal; }
+.vc-tip [hidden] { display: none; }
+
+.vc-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vc *, .vc-tip { animation: none !important; transition: none !important; }
+}

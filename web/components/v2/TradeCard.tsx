@@ -38,13 +38,14 @@ export function shortDated(t: Pick<V2Trade, "option_kind" | "option_expiry" | "t
   return days >= 0 && days <= 60;
 }
 
-export default function TradeCard({ t, hideMember }: { t: V2Trade; hideMember?: boolean }) {
+/** `className` adds classes to the card, e.g. "v-new" for a trade that just arrived (a gold glow that fades out). */
+export default function TradeCard({ t, hideMember, className }: { t: V2Trade; hideMember?: boolean; className?: string }) {
   const ret = t.chg_disc ?? t.chg;
   const retLabel = t.chg_disc !== null && t.chg_disc !== undefined ? "since disclosed" : "since trade";
   const lag = lagLabel(t.filing_lag_days);
   const chips = (t.reasons || []).filter((r) => r !== "ran_up" || true);
   return (
-    <article className="v-card v-trade">
+    <article className={`v-card v-trade${className ? " " + className : ""}`}>
       {/* The whole card opens the trade's page; the links inside it sit above this one. */}
       <Link href={`/t/${t.id}`} className="v-trade__open" aria-label={`${PAST[t.type]} ${t.ticker || t.company || t.asset}: open this trade`} />
       <div className="v-trade__main">

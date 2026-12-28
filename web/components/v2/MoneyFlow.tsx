@@ -1,4 +1,5 @@
 "use client";
+import type React from "react";
 import { useState } from "react";
 import { pct, shortMoney } from "@/lib/format";
 import { useData } from "./data";
@@ -19,15 +20,15 @@ export default function MoneyFlow() {
         <Seg label="Days" value={days} onChange={setDays} options={[{ v: "30", label: "30D" }, { v: "90", label: "90D" }]} />
       </div>
       {!data ? <Skeleton n={1} h={160} /> : rows.length ? (
-        <div className="v-flow" role="table" aria-label={`Net buying by sector over ${days} days, and the sector's average move`}>
+        <div key={days} className="v-flow" role="table" aria-label={`Net buying by sector over ${days} days, and the sector's average move`}>
           <small className="v-muted" role="columnheader">Sector</small>
           <small className="v-muted" role="columnheader" style={{ textAlign: "center" }}>Selling · Buying</small>
           <small className="v-muted v-flow__ret" role="columnheader">Stocks</small>
-          {rows.map((r) => (
+          {rows.map((r, i) => (
             <div key={r.sector} role="row" style={{ display: "contents" }}>
               <span role="cell" title={`${r.trades} trades by ${r.members} members`}>{r.sector}</span>
               <span role="cell" className="v-flow__bar" aria-label={`${r.net >= 0 ? "Net buying" : "Net selling"} about ${shortMoney(Math.abs(r.net))}`}>
-                <i className={r.net >= 0 ? "buy" : "sell"} style={{ width: `${Math.max(2, (Math.abs(r.net) / max) * 50)}%` }} />
+                <i className={r.net >= 0 ? "buy" : "sell"} style={{ width: `${Math.max(2, (Math.abs(r.net) / max) * 50)}%`, "--fi": Math.min(i, 10) } as React.CSSProperties} />
               </span>
               <span role="cell" className={`v-flow__ret ${r.ret === null ? "" : r.ret >= 0 ? "up" : "down"}`}>{pct(r.ret)}</span>
             </div>

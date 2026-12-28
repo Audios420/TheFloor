@@ -48,6 +48,7 @@ export default function Chamber({ seats, highlight, interactive = true }: { seat
   const placed = useMemo(() => place(seats), [seats]);
   const svg = useRef<SVGSVGElement>(null);
   const [pick, setPick] = useState<Placed | null>(null);
+  const hlSeat = highlight ? placed.find((s) => s.slug === highlight) : undefined;
 
   const onClick = (e: React.MouseEvent) => {
     if (!interactive || !svg.current) return;
@@ -87,9 +88,12 @@ export default function Chamber({ seats, highlight, interactive = true }: { seat
               style={lit || gold ? { animationDelay: delay } : undefined} />
           );
         })}
+        {/* A few slow rings around the member's own seat, then still; and one quick ring where a seat is tapped. */}
+        {hlSeat && <circle cx={hlSeat.x} cy={hlSeat.y} r={14} className="v-chamber__ping" aria-hidden="true" />}
+        {pick && <circle key={pick.slug} cx={pick.x} cy={pick.y} r={12} className="v-chamber__ping v-chamber__ping--tap" aria-hidden="true" />}
       </svg>
       {pick && (
-        <div className="v-chamber__pick" role="status">
+        <div key={pick.slug} className="v-chamber__pick" role="status">
           <div>
             <b>{pick.chamber === "Senate" ? "Sen." : "Rep."} {pick.full_name}</b>
             <span className={`p-${pick.party || "I"}`}>{pick.party || "?"}{pick.state ? " · " + pick.state : ""}</span>

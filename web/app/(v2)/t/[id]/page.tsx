@@ -100,7 +100,7 @@ export default function TradePage() {
           {t.ticker && !t.option_kind && (
             <div className="v-card v-panel">
               <div className="v-panel__head"><h3>The price around it</h3></div>
-              <LineChart a={series.map((p) => p.close)} b={spyScaled} dots={dots} label={`${t.ticker} daily closes from before the trade to now, with the S&P 500 dashed`} />
+              <LineChart a={series.map((p) => p.close)} b={spyScaled} dots={dots} dates={series.map((p) => p.d)} unit="usd" bName="S&P 500" label={`${t.ticker} daily closes from before the trade to now, with the S&P 500 dashed`} />
               <div className="v-list" style={{ marginTop: 8 }}>
                 <MoveRow label="Before it became public" m={d.moves.before} empty="No price from the trade date (it may be older than the stored prices)." />
                 <MoveRow label="Since it became public" m={d.moves.after} empty="No price from the disclosure date yet." />
