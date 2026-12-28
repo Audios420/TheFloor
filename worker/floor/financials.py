@@ -113,17 +113,19 @@ def mark(c, ticker: str, status: str) -> None:
                  ON CONFLICT (ticker) DO UPDATE SET fetched_at = now(), status = EXCLUDED.status""", (ticker, status))
 
 
+# Most-traded stocks first (then never-read before refreshes), so MSFT and JPM fill in before small names starting with A.
 TODO_SQL = """
-    SELECT DISTINCT t.ticker FROM trades t
+    SELECT t.ticker FROM trades t
     LEFT JOIN financials_meta f ON f.ticker = t.ticker
     WHERE t.ticker IS NOT NULL AND t.trade_date >= current_date - 730
       AND (f.ticker IS NULL OR f.fetched_at < now() - make_interval(days => %s)
            OR (f.status = 'error' AND f.fetched_at < now() - interval '1 day'))
-    ORDER BY 1"""
+    GROUP BY t.ticker
+    ORDER BY bool_or(f.ticker IS NULL) DESC, count(*) DESC, t.ticker"""
 
 
 def sync(c, s: PoliteSession, since: date | None = None, budget: int = 150) -> dict:
-    """Fetch company facts for stocks Congress traded in the last two years, oldest first, at most `budget` requests."""
+    """Fetch company facts for stocks Congress traded in the last two years, most-traded first, at most `budget` requests."""
     if not user_agent():
         return {"skipped": "no SEC_USER_AGENT"}
     out = {"companies": 0, "none": 0, "errors": 0}

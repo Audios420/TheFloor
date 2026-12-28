@@ -65,6 +65,14 @@ def short_committee_name(name: str) -> str:
     return name.replace(" and ", " & ")
 
 
+# A member's familiar first name and the formal one their filings use, where neither starts with the other (so the
+# prefix rule in _first_matches can't see it). Only counts alongside the last name, chamber and state, and only when
+# one person fits, so a relative with the same last name isn't merged.
+FORMAL_NAMES = {
+    "lucy": ("lucia",),        # Lucy McBath files as "Lucia Kay McBath"
+}
+
+
 @dataclass
 class Person:
     bioguide: str
@@ -123,6 +131,7 @@ class Directory:
             return True
         names = {norm(person.first).split()[0] if norm(person.first) else "", norm(person.nickname),
                  norm(person.official).split()[0] if norm(person.official) else ""}
+        names |= {alt for n in list(names) for alt in FORMAL_NAMES.get(n, ())}
         return f[0] in names or any(n and (n.startswith(f[0]) or f[0].startswith(n)) for n in names)
 
     def match_house(self, last: str, first: str, state: str, district: int | None, on: date) -> Person | None:
@@ -247,6 +256,8 @@ def why_unmatched(d: Directory, chamber: str, full_name: str, first: str | None,
     named = [p for p in in_state if not firsts or any(d._first_matches(p, f) for f in firsts)]
     if not named:
         return f"first name {sorted(firsts)} doesn't fit " + ", ".join(p.official for p in in_state[:3])
+    if len(named) == 1:
+        return f"fits {named[0].official}; the next reconcile merges it"
     return "more than one person fits: " + ", ".join(p.official for p in named[:3])
 
 

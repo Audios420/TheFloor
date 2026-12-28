@@ -114,9 +114,13 @@ SELECT t.ticker, min(t.trade_date) AS first, max(t.trade_date) AS last,
        array_agg(DISTINCT t.trade_date) FILTER (WHERE t.type = 'buy' AND t.option_kind IS NULL
                                                 AND coalesce(t.asset_type, 'Stock') = 'Stock') AS dates
 FROM trades t
+LEFT JOIN sec_reads r ON r.ticker = t.ticker
 WHERE t.type IN ('buy', 'sell') AND t.ticker IS NOT NULL AND t.trade_date >= %s
-GROUP BY t.ticker ORDER BY max(t.trade_date) DESC
+  AND (r.read_at IS NULL OR r.read_at < now() - make_interval(hours => %s))
+GROUP BY t.ticker
+ORDER BY bool_or(r.ticker IS NULL) DESC, count(*) DESC, max(t.trade_date) DESC
 """
+REREAD_HOURS = 20   # a company's filing list is read again after this, for new 8-Ks, earnings reports and Form 4s
 
 
 def sync(c, s: PoliteSession, since: date, budget: int = 3000) -> dict:
@@ -131,7 +135,7 @@ def sync(c, s: PoliteSession, since: date, budget: int = 3000) -> dict:
         c.commit()
     ciks = {r["ticker"]: r["cik"] for r in c.execute("SELECT ticker, cik FROM sec_ciks")}
     seen = {r["accession"] for r in c.execute("SELECT accession FROM insider_filings")}
-    for w in c.execute(WINDOWS_SQL, (since,)).fetchall():
+    for w in c.execute(WINDOWS_SQL, (since, REREAD_HOURS)).fetchall():
         cik = ciks.get(sec_ticker(w["ticker"]))
         if not cik or used >= budget:
             continue
@@ -146,6 +150,8 @@ def sync(c, s: PoliteSession, since: date, budget: int = 3000) -> dict:
             out["earnings"] = out.get("earnings", 0) + earnings.save(c, w["ticker"], earnings.earnings_list(recent))
             # Recent 8-Ks and proxy statements that may name a call or the annual meeting (read by floor/calls.py).
             calls.note(c, w["ticker"], cik, recent)
+            c.execute("""INSERT INTO sec_reads (ticker, read_at) VALUES (%s, now())
+                         ON CONFLICT (ticker) DO UPDATE SET read_at = now()""", (w["ticker"],))
             lo = w["first"] - timedelta(days=INSIDER_DAYS)
             # Older filings live in extra files; read the ones that overlap the window.
             for f in j.get("filings", {}).get("files", []):
