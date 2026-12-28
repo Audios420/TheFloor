@@ -2,7 +2,7 @@
 
 Stooq's CSV download now sits behind a JavaScript browser check, so it can't be fetched by a script;
 Yahoo is the free source that works. Prices are adjusted closes, so splits and dividends don't
-show up as fake gains or losses.
+show up as fake gains or losses. Each day also keeps open, high, low (adjusted the same way) and volume for candles.
 """
 from __future__ import annotations
 
@@ -79,8 +79,8 @@ def refresh_securities(c, session: PoliteSession) -> int:
     return n
 
 
-def fetch_history(session: PoliteSession, ticker: str, start: date, end: date | None = None) -> list[tuple[date, float]] | None:
-    """Daily adjusted closes. None means Yahoo doesn't know the symbol."""
+def fetch_history(session: PoliteSession, ticker: str, start: date, end: date | None = None) -> list[tuple] | None:
+    """Daily rows (d, close, open, high, low, volume), all prices adjusted. None means Yahoo doesn't know the symbol."""
     end = end or date.today() + timedelta(days=1)
     p1 = int(datetime(start.year, start.month, start.day, tzinfo=timezone.utc).timestamp())
     p2 = int(datetime(end.year, end.month, end.day, tzinfo=timezone.utc).timestamp())
@@ -90,30 +90,54 @@ def fetch_history(session: PoliteSession, ticker: str, start: date, end: date | 
     if r.status_code == 404:
         return None
     r.raise_for_status()
-    res = (r.json().get("chart") or {}).get("result")
+    return parse_chart(r.json())
+
+
+def parse_chart(payload: dict) -> list[tuple] | None:
+    """Yahoo chart JSON to (d, close, open, high, low, volume) rows.
+
+    The close is the adjusted close. Open, high and low are scaled by the same day's adjclose / close, so a candle
+    lines up with the adjusted close and earlier candles don't jump at a split. Volume is left as traded.
+    """
+    res = (payload.get("chart") or {}).get("result")
     if not res:
         return None
     res = res[0]
     ts = res.get("timestamp") or []
     ind = res.get("indicators", {})
-    adj = (ind.get("adjclose") or [{}])[0].get("adjclose") or (ind.get("quote") or [{}])[0].get("close") or []
+    quote = (ind.get("quote") or [{}])[0]
+    raw_close = quote.get("close") or []
+    adj = (ind.get("adjclose") or [{}])[0].get("adjclose") or raw_close
+    opens, highs, lows, vols = (quote.get(k) or [] for k in ("open", "high", "low", "volume"))
     tz = res.get("meta", {}).get("gmtoffset", -18000)
+    at = lambda arr, i: arr[i] if i < len(arr) else None
     out = []
-    for t, v in zip(ts, adj):
+    for i, (t, v) in enumerate(zip(ts, adj)):
         if v is None:
             continue
         d = datetime.fromtimestamp(t + tz, tz=timezone.utc).date()
-        out.append((d, float(v)))
+        rc = at(raw_close, i)
+        f = (v / rc) if rc else None
+        o, h, lo = at(opens, i), at(highs, i), at(lows, i)
+        if f is None or None in (o, h, lo):
+            o = h = lo = None
+        else:
+            o, h, lo = o * f, h * f, lo * f
+            # Rounding in the feed can put the close a hair outside the day's range.
+            h, lo = max(h, o, v), min(lo, o, v)
+        vol = at(vols, i)
+        out.append((d, float(v), o, h, lo, int(vol) if vol is not None else None))
     return out
 
 
-def store(c, ticker: str, rows: list[tuple[date, float]], replace: bool) -> None:
+def store(c, ticker: str, rows: list[tuple], replace: bool) -> None:
     if replace:
         c.execute("DELETE FROM prices WHERE ticker = %s", (ticker,))
     with c.cursor() as cur:
-        cur.executemany("""INSERT INTO prices (ticker, d, close) VALUES (%s,%s,%s)
-                           ON CONFLICT (ticker, d) DO UPDATE SET close = EXCLUDED.close""",
-                        [(ticker, d, v) for d, v in rows])
+        cur.executemany("""INSERT INTO prices (ticker, d, close, open, high, low, volume) VALUES (%s,%s,%s,%s,%s,%s,%s)
+                           ON CONFLICT (ticker, d) DO UPDATE SET close = EXCLUDED.close, open = EXCLUDED.open,
+                             high = EXCLUDED.high, low = EXCLUDED.low, volume = EXCLUDED.volume""",
+                        [(ticker, *r) for r in rows])
 
 
 def update_ticker(c, session: PoliteSession, ticker: str) -> str:
@@ -135,10 +159,13 @@ def update_ticker(c, session: PoliteSession, ticker: str) -> str:
                 # disagrees with what we stored, refetch the whole history.
                 stored = {r["d"]: r["close"] for r in c.execute(
                     "SELECT d, close FROM prices WHERE ticker = %s AND d >= %s", (ticker, last - timedelta(days=10)))}
-                drift = any(d in stored and abs(v / stored[d] - 1) > 0.002 for d, v in rows)
-                if drift:
+                drift = any(r[0] in stored and abs(r[1] / stored[r[0]] - 1) > 0.002 for r in rows)
+                # Rows stored before candles were kept have no open/high/low: fetch the whole history once.
+                no_candles = c.execute("SELECT bool_and(open IS NULL) AS none FROM prices WHERE ticker = %s",
+                                       (ticker,)).fetchone()["none"] is True
+                if drift or no_candles:
                     rows = fetch_history(session, ticker, HISTORY_START) or rows
-                store(c, ticker, rows, replace=drift)
+                store(c, ticker, rows, replace=drift or no_candles)
                 status = "ok"
         err = None
     except Exception as e:  # keep going; one bad symbol shouldn't stop a sync
@@ -150,7 +177,7 @@ def update_ticker(c, session: PoliteSession, ticker: str) -> str:
     return status
 
 
-def update_all(c, session: PoliteSession, commit_every: int = 25) -> dict:
+def update_all(c, session: PoliteSession, commit_every: int = 25, progress=None) -> dict:
     """Refresh prices for SPY and every ticker Congress has traded. Unknown symbols are retried weekly."""
     tickers = [r["ticker"] for r in c.execute("""
         SELECT DISTINCT t.ticker FROM trades t
@@ -165,6 +192,8 @@ def update_all(c, session: PoliteSession, commit_every: int = 25) -> dict:
     t0 = time.monotonic()
     for i, t in enumerate(tickers, 1):
         stats[update_ticker(c, session, t)] += 1
+        if progress and (i % 10 == 0 or i == len(tickers)):
+            progress("Prices", i, len(tickers))
         if i % commit_every == 0:
             c.commit()
             log.info("Prices: %d/%d (%.0fs)", i, len(tickers), time.monotonic() - t0)

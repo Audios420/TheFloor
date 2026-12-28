@@ -131,8 +131,8 @@ without quotes in `.env`. `APP_PASSWORD` must not contain `|` because of the `se
 | `BACKFILL_FROM` | `2024-01-01` | How far back the first data load goes. |
 | `OCR_PER_SYNC` | `40` | Scanned paper filings read each sync. `docker-compose.yml` sets this for the worker, so the value here is not used. |
 | `DATA_GOV_API_KEY` | From api.data.gov | Hearings (Congress.gov) and company PAC gifts (FEC). Empty skips both. |
-| `SEC_USER_AGENT` | `Name email` | Insider buys (Form 4) and earnings dates. Empty skips both. |
-| `HEARINGS_PER_SYNC`, `INSIDERS_PER_SYNC`, `FEC_PER_SYNC`, `LDA_PER_SYNC`, `CONTRACTS_PER_SYNC` | Leave the defaults | Request budgets per sync, so the first fill spreads over a few syncs. |
+| `SEC_USER_AGENT` | `Name email` | Insider buys (Form 4), earnings dates and company finances (XBRL). Empty skips all three. |
+| `HEARINGS_PER_SYNC`, `INSIDERS_PER_SYNC`, `FEC_PER_SYNC`, `FINANCIALS_PER_SYNC`, `LDA_PER_SYNC`, `CONTRACTS_PER_SYNC` | Leave the defaults | Request budgets per sync, so the first fill spreads over a few syncs. |
 | `LDA_API_KEY` | Optional | A free lda.gov key raises the lobbying rate limit. |
 | `LDA_ENABLED`, `USASPENDING_ENABLED` | `1` | Lobbying and federal contracts. They need no key. `0` turns either off. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `ALERT_EMAIL_TO` | Optional | Email alerts. Leave `SMTP_HOST` empty for in-app alerts only. Port 465 uses SSL; any other port uses STARTTLS. |
@@ -259,7 +259,7 @@ Then download the file from `/root/`.
 cd /root/floor-report
 docker compose ps                      # status
 docker compose logs -f worker          # watch the sync
-docker compose exec worker python -m floor.cli sync   # sync now
+docker compose exec worker python -m floor.cli sync   # sync now (or press Sync now on the You screen)
 docker compose restart web             # restart the site
 docker compose down                    # stop (data stays in the db-data volume)
 docker compose up -d                   # start again

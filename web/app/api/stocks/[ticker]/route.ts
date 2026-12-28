@@ -6,9 +6,10 @@ export const dynamic = "force-dynamic";
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ ticker: string }> }) {
   const ticker = (await params).ticker.toUpperCase();
   const uid = await userId();
-  const [sec, prices, trades, watch, lobbying, contracts] = await Promise.all([
+  const [sec, prices, trades, watch, lobbying, contracts, earnings, financials] = await Promise.all([
     one(`SELECT name, sector, industry FROM securities WHERE ticker = $1`, [ticker]),
-    q(`SELECT d, close FROM prices WHERE ticker = $1 AND d >= current_date - 92 ORDER BY d`, [ticker]),
+    // A year of daily candles; the page shows 3 months, 6 months or the year.
+    q(`SELECT d, close, open, high, low, volume::float AS volume FROM prices WHERE ticker = $1 AND d >= current_date - 366 ORDER BY d`, [ticker]),
     q(`SELECT t.id, t.type, t.amount_low, t.amount_high, t.trade_date, t.disclosure_date, t.owner, t.asset, t.option_kind, t.option_strike, t.option_expiry,
               m.slug, m.full_name, m.party, m.state, m.chamber
        FROM trades t JOIN members m ON m.id = t.member_id
@@ -18,6 +19,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tic
     // Lobbying (lda.gov) and federal contract awards (USAspending), last 8 quarters, where the worker has them.
     q(`SELECT year, quarter, amount::float, filings, issues FROM lobbying WHERE ticker = $1 ORDER BY year DESC, quarter DESC LIMIT 8`, [ticker]),
     q(`SELECT q_start, amount::float FROM contract_awards WHERE ticker = $1 ORDER BY q_start DESC LIMIT 8`, [ticker]),
+    // Earnings report dates (SEC 8-K item 2.02) and quarterly figures (SEC company facts), where the worker has them.
+    q(`SELECT d FROM earnings_dates WHERE ticker = $1 AND d >= current_date - 366 ORDER BY d`, [ticker]),
+    q(`SELECT period, period_end, cash, debt, revenue, net_income FROM financials WHERE ticker = $1 ORDER BY period_end`, [ticker]),
   ]);
   if (!sec && trades.length === 0) {
     const any = await one(`SELECT asset FROM trades WHERE ticker = $1 LIMIT 1`, [ticker]);
@@ -25,5 +29,6 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tic
   }
   const fallbackName = sec?.name || (await one(`SELECT asset FROM trades WHERE ticker = $1 ORDER BY id DESC LIMIT 1`, [ticker]))?.asset;
   return NextResponse.json({ ticker, name: fallbackName || ticker, sector: sec?.sector || "Other", industry: sec?.industry || null,
-    prices, trades, watching: !!watch?.enabled, lobbying: lobbying.reverse(), contracts: contracts.reverse() });
+    prices, trades, watching: !!watch?.enabled, lobbying: lobbying.reverse(), contracts: contracts.reverse(),
+    earnings: earnings.map((e) => e.d), financials });
 }

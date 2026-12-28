@@ -3,14 +3,16 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
-import LineChart, { type Dot } from "@/components/v2/LineChart";
+import CandleChart, { type Candle, type CandleDot } from "@/components/v2/CandleChart";
 import { optionLabel, shortDated } from "@/components/v2/TradeCard";
 import { forget, useData } from "@/components/v2/data";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
 import { day, pct, shortRange, shortMoney } from "@/lib/format";
 
 interface StockT { id: number; type: "buy" | "sell" | "exchange"; amount_low: number | null; amount_high: number | null; trade_date: string | null; disclosure_date: string | null; option_kind: string | null; option_strike?: number | null; option_expiry?: string | null; slug: string; full_name: string; party: string | null; state: string | null; chamber: string }
-interface Stock { ticker: string; name: string; sector: string; industry: string | null; prices: { d: string; close: number }[]; trades: StockT[]; watching: boolean;
+interface Fin { period: string; period_end: string; cash: number | null; debt: number | null; revenue: number | null; net_income: number | null }
+interface Stock { ticker: string; name: string; sector: string; industry: string | null; prices: Candle[]; trades: StockT[]; watching: boolean;
+  earnings?: string[]; financials?: Fin[];
   lobbying?: { year: number; quarter: number; amount: number; filings: number; issues: string[] }[];
   contracts?: { q_start: string; amount: number }[] }
 
@@ -34,25 +36,61 @@ function QuarterBars({ title, rows, note }: { title: string; rows: { label: stri
   );
 }
 
+const RANGES = [["3M", 92], ["6M", 183], ["1Y", 366]] as const;
+const FIN_ROWS = [["revenue", "Revenue"], ["net_income", "Profit"], ["cash", "Cash"], ["debt", "Debt"]] as const;
+
+function money(v: number | null): string {
+  if (v === null || v === undefined) return "–";
+  const a = Math.abs(v), sign = v < 0 ? "−" : "";
+  if (a >= 1e9) return `${sign}$${(a / 1e9).toFixed(a >= 1e11 ? 0 : 1)}B`;
+  return sign + shortMoney(a);
+}
+
+/** Cash, debt, revenue and profit for the last four quarters from SEC filings. A missing figure shows as a dash. */
+function Financials({ rows }: { rows: Fin[] }) {
+  const last = rows.slice(-4);
+  const shown = FIN_ROWS.filter(([k]) => last.some((r) => r[k] !== null));
+  if (!shown.length) return null;
+  return (
+    <div className="v-card v-panel">
+      <div className="v-panel__head"><h3>Company finances</h3><span className="v-muted">By quarter</span></div>
+      <div className="v-fin" role="table" aria-label="Company finances by quarter">
+        <div className="v-fin__row v-fin__head" role="row"><span role="columnheader" />{last.map((r) => <span key={r.period} role="columnheader">{r.period.slice(-2)} {r.period.slice(4, 6)}</span>)}</div>
+        {shown.map(([k, name]) => (
+          <div key={k} className="v-fin__row" role="row">
+            <b role="rowheader">{name}</b>
+            {last.map((r) => <span key={r.period} role="cell" className={k === "net_income" && r[k] !== null ? (r[k]! < 0 ? "down" : "up") : undefined}>{money(r[k])}</span>)}
+          </div>
+        ))}
+      </div>
+      <p className="v-note">From the company's SEC filings, by calendar quarter. Revenue and profit are for the quarter; cash and long-term debt are at its end. Fourth quarters are the year minus the first three. A dash means the company doesn't report that figure in a standard way.</p>
+    </div>
+  );
+}
+
 export default function StockPage() {
   const { ticker } = useParams<{ ticker: string }>();
   const router = useRouter();
   const { data: s, error, reload } = useData<Stock>(`/api/stocks/${ticker}`);
   const [busy, setBusy] = useState(false);
+  const [range, setRange] = useState<number>(92);
   const watch = async () => {
     if (!s) return;
     setBusy(true);
     try { await api("/api/watches", { json: s.watching ? { ticker: s.ticker, remove: true } : { ticker: s.ticker } }); forget("/api/watchlist"); reload(); } finally { setBusy(false); }
   };
-  const prices = s?.prices || [];
-  const closes = prices.map((p) => Number(p.close));
+  const cutoff = new Date(Date.now() - range * 864e5).toISOString().slice(0, 10);
+  const prices = (s?.prices || []).filter((p) => p.d >= cutoff).map((p) => ({ ...p, close: Number(p.close) }));
+  const closes = prices.map((p) => p.close);
   const first = prices[0]?.d;
-  // Each trade sits on the price line at its disclosure date: the day a follower could act.
-  const dots: Dot[] = (s?.trades || []).filter((t) => t.disclosure_date && first && t.disclosure_date >= first && (t.type === "buy" || t.type === "sell")).map((t) => {
+  const rangeLabel = RANGES.find(([, d]) => d === range)?.[0] || "3M";
+  // Each trade sits on the chart at its disclosure date: the day a follower could act.
+  const dots: CandleDot[] = (s?.trades || []).filter((t) => t.disclosure_date && first && t.disclosure_date >= first && (t.type === "buy" || t.type === "sell")).map((t) => {
     let i = prices.findIndex((p) => p.d >= t.disclosure_date!);
     if (i < 0) i = prices.length - 1;
     return { i, kind: t.type as "buy" | "sell", label: `${t.full_name}: ${t.type} ${shortRange(t.amount_low, t.amount_high)}, disclosed ${day(t.disclosure_date)}` };
   });
+  const earnings = (s?.earnings || []).filter((e) => first && e >= first);
   const since = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
   const recent = (s?.trades || []).filter((t) => (t.trade_date || "") >= since);
   const buys = recent.filter((t) => t.type === "buy" && t.option_kind !== "put");
@@ -80,15 +118,20 @@ export default function StockPage() {
           <div className="v-card v-panel" style={{ marginTop: 0 }}>
             <div className="v-panel__head">
               <h3>{closes.length ? `$${closes[closes.length - 1].toFixed(2)}` : "No price"}</h3>
-              {chg !== null && <span className={chg >= 0 ? "up" : "down"}>{pct(chg)} in 90 days</span>}
+              {chg !== null && <span className={chg >= 0 ? "up" : "down"}>{pct(chg)} in {rangeLabel}</span>}
             </div>
-            <LineChart a={closes} dots={dots} label={`${s.ticker} price over 90 days with Congress trades`} />
+            <div className="v-opts" role="group" aria-label="Chart range" style={{ margin: "0 0 10px" }}>
+              {RANGES.map(([l, d]) => <button key={l} type="button" className={`v-opt${range === d ? " is-on" : ""}`} aria-pressed={range === d} onClick={() => setRange(d)}>{l}</button>)}
+            </div>
+            <CandleChart rows={prices} dots={dots} earnings={earnings} label={`${s.ticker} daily candles over ${rangeLabel} with volume, earnings dates and Congress trades`} />
             <div className="v-keys">
               <span><i style={{ background: "var(--up)", height: 7, width: 7, borderRadius: 4 }} />Buys</span>
               <span><i style={{ background: "var(--down)", height: 7, width: 7, borderRadius: 4 }} />Sells</span>
+              {earnings.length > 0 && <span><i className="v-key-earn" />Earnings</span>}
             </div>
-            <p className="v-note">Each dot is a disclosed trade, placed on the day it became public.</p>
+            <p className="v-note">Daily candles from the day's open, high, low and close, with volume below. Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : ""}</p>
           </div>
+          {!!s.financials?.length && <Financials rows={s.financials} />}
           <div className="v-tiles">
             <div className="v-card v-tile"><b className="up">{buys.length}</b><small>Buys by Congress, 90 days</small></div>
             <div className="v-card v-tile"><b className="down">{sells.length}</b><small>Sells by Congress, 90 days</small></div>

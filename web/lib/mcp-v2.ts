@@ -171,12 +171,13 @@ export const V2_TOOLS: McpTool[] = [
     name: "company_context",
     description: "Public context on one company beside Congress's trades in it: quarterly lobbying spend and issues (LDA.gov), " +
       "federal contract awards by quarter (USAspending), recent earnings report dates (SEC 8-K item 2.02), " +
-      "open-market insider buys in the last 180 days (SEC Form 4) and the latest flagged congressional trades in the ticker.",
+      "open-market insider buys in the last 180 days (SEC Form 4), quarterly cash, debt, revenue and net income (SEC XBRL company facts) " +
+      "and the latest flagged congressional trades in the ticker.",
     inputSchema: { type: "object", properties: { ticker: { type: "string" } }, required: ["ticker"] },
     run: async (a) => {
       const t = String(a.ticker || "").toUpperCase().trim();
       if (!t) throw new Error("ticker is required");
-      const [sec, lobbying, contracts, earnings, insiders, flagged] = await Promise.all([
+      const [sec, lobbying, contracts, earnings, insiders, flagged, fin] = await Promise.all([
         one(`SELECT name, sector, industry FROM securities WHERE ticker = $1`, [t]),
         q(`SELECT year, quarter, amount::float, filings, issues FROM lobbying WHERE ticker = $1 ORDER BY year DESC, quarter DESC LIMIT 8`, [t]),
         q(`SELECT q_start, fiscal_year, fiscal_q, amount::float FROM contract_awards WHERE ticker = $1 ORDER BY q_start DESC LIMIT 8`, [t]),
@@ -184,14 +185,17 @@ export const V2_TOOLS: McpTool[] = [
         q(`SELECT insider, role, trade_date, shares, price, round((shares * price)::numeric) AS value
            FROM insider_buys WHERE ticker = $1 AND trade_date > current_date - 180 ORDER BY trade_date DESC LIMIT 20`, [t]),
         feedRows({ f: "flagged", sort: "new", query: t, limit: 10, offset: 0 }).then(attachFlags),
+        q(`SELECT period, period_end, cash, debt, revenue, net_income FROM financials WHERE ticker = $1 ORDER BY period_end`, [t]),
       ]);
       const inTicker = flagged.filter((r: any) => r.ticker === t);
       return {
         ticker: t, security: sec,
         lobbying: lobbying.reverse(), contracts: contracts.reverse(), earnings_dates: earnings, insider_buys: insiders,
+        quarterly_financials: fin,
         flagged_trades: shape(inTicker),
         flag_caveats: caveatsFor(inTicker),
         note: "Lobbying and contracts are matched to the company by name, so a subsidiary can be missed or a similar name counted. " +
+          "Quarterly financials use calendar quarters; a null figure means the company doesn't tag it in a standard way, and Q4 flows are the year minus Q1 to Q3. " +
           "Each source fills in only after its sync has run; an empty list can mean no data yet. " + NOTE,
       };
     },

@@ -10,10 +10,10 @@ import traceback
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
-from . import (alerts, analytics, context, contracts, donors, hearings, house, insiders, legislators, lobbying, ocr, options,
+from . import (alerts, analytics, context, contracts, donors, financials, hearings, house, insiders, legislators, lobbying, ocr, options,
                prices, returns,
                senate, signals, track)
-from .db import connect, kv_get, kv_set
+from .db import conn, connect, dsn, kv_get, kv_set
 from .dedupe import remove_house_duplicates
 from .net import PoliteSession
 
@@ -309,7 +309,7 @@ def ocr_pending(c, limit: int | None = None) -> dict:
     return out
 
 
-def outside_data(c) -> dict:
+def outside_data(c, progress=None) -> dict:
     """Hearings, insider purchases, PAC gifts, lobbying and contract awards for context flags. Hearings, insiders and PAC
     gifts need a free key or contact (.env.example) and are skipped without one; lobbying and contracts need none. Each run fetches only what's new, up to a request budget, so the first fill spreads over syncs."""
     out = {}
@@ -321,8 +321,12 @@ def outside_data(c) -> dict:
         ("donors", donors.sync, lambda: PoliteSession(min_interval=4), "FEC_PER_SYNC", 600),
         ("lobbying", lobbying.sync, lambda: PoliteSession(min_interval=4.5), "LDA_PER_SYNC", 300),
         ("contracts", contracts.sync, lambda: PoliteSession(min_interval=1), "CONTRACTS_PER_SYNC", 400),
+        ("financials", financials.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
+         "FINANCIALS_PER_SYNC", 150),
     )
     for name, fn, session, env, default in steps:
+        if progress:
+            progress(f"Outside data: {name}")
         try:
             out[name] = fn(c, session(), since, budget=int(os.environ.get(env, default) or 0))
             c.commit()
@@ -333,20 +337,55 @@ def outside_data(c) -> dict:
     return out
 
 
-def run(kind: str = "sync", skip_prices: bool = False) -> dict:
+class Progress:
+    """Writes the running sync's stage to sync_runs from its own autocommit connection, so the app sees it at once.
+    Best effort: a failed write never stops the sync."""
+
+    def __init__(self, run_id: int):
+        self.run_id = run_id
+        try:
+            import psycopg
+            self.c = psycopg.connect(dsn(), autocommit=True)
+        except Exception:
+            self.c = None
+
+    def __call__(self, stage: str, done: int | None = None, total: int | None = None) -> None:
+        if not self.c:
+            return
+        try:
+            self.c.execute("UPDATE sync_runs SET stage = %s, progress = %s WHERE id = %s",
+                           (stage, json.dumps({"done": done, "total": total}) if total else None, self.run_id))
+        except Exception:
+            pass
+
+    def close(self) -> None:
+        if self.c:
+            self.c.close()
+
+
+def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = None) -> dict:
     c = connect()
     got = c.execute("SELECT pg_try_advisory_lock(777) AS ok").fetchone()["ok"]
     if not got:
         log.warning("Another sync is running; skipping this one.")
         c.close()
         return {}
+    # Holding the lock means no other sync is running, so a run still marked running was cut off (a deploy or restart).
+    c.execute("UPDATE sync_runs SET status = 'interrupted', finished_at = now(), stage = NULL WHERE finished_at IS NULL")
+    c.execute("""UPDATE sync_requests SET status = 'interrupted', finished_at = now()
+                 WHERE status = 'running' AND id IS DISTINCT FROM %s""", (request_id,))
     first_run = not c.execute("SELECT 1 FROM trades LIMIT 1").fetchone()
-    run_id = c.execute("INSERT INTO sync_runs (kind) VALUES (%s) RETURNING id", (kind,)).fetchone()["id"]
+    run_id = c.execute("INSERT INTO sync_runs (kind, stage) VALUES (%s, 'Starting') RETURNING id", (kind,)).fetchone()["id"]
+    if request_id:
+        c.execute("UPDATE sync_requests SET status = 'running', run_id = %s, picked_at = coalesce(picked_at, now()) WHERE id = %s",
+                  (run_id, request_id))
     c.commit()
+    progress = Progress(run_id)
     stats = {k: 0 for k in ("house_filings", "house_trades", "house_paper", "senate_filings", "senate_trades",
                             "senate_paper", "errors", "notifications")}
     t0 = time.monotonic()
     try:
+        progress("Members and committees")
         gh = PoliteSession(min_interval=0.2)
         data = legislators.fetch_all(gh)
         if _daily(c, "legislators_at") or kind == "backfill":
@@ -365,6 +404,7 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
                 log.warning("Sector data refresh failed (will retry next sync): %s", e)
         for name, fn, sess in (("House", sync_house, PoliteSession(min_interval=0.5)),
                                ("Senate", sync_senate, PoliteSession(min_interval=1.5))):
+            progress(f"{name} filings")
             try:
                 fn(c, d, sess, stats)
             except Exception as e:
@@ -374,6 +414,7 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
         try:
             # A sync OCRs at most OCR_PER_SYNC scans (default 40, a few minutes); 0 turns it off.
             # `cli ocr` works through a backlog in one go.
+            progress("Scanned filings")
             per_sync = int(os.environ.get("OCR_PER_SYNC", "40") or 0)
             if per_sync > 0:
                 stats["ocr"] = ocr_pending(c, limit=per_sync)
@@ -388,7 +429,9 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
         stats["house_duplicates_removed"] = remove_house_duplicates(c)
         c.commit()
         if not skip_prices:
-            stats["prices"] = prices.update_all(c, PoliteSession(min_interval=0.35))
+            progress("Prices")
+            stats["prices"] = prices.update_all(c, PoliteSession(min_interval=0.35), progress=progress)
+        progress("Returns and scores")
         stats["returns"] = returns.refresh(c)
         c.commit()
         n = analytics.compute_member_stats(c)
@@ -398,9 +441,11 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
         log.info("Unusual-trade flags: %d rows changed", signals.compute_unusual(c))
         c.commit()
         stats["option_details"] = options.refresh(c)
-        stats["outside_data"] = outside_data(c)
+        stats["outside_data"] = outside_data(c, progress)
+        progress("Context flags")
         stats["context_flags"] = context.compute_all(c)
         c.commit()
+        progress("Alerts")
         stats["notifications"] = alerts.generate(c, quiet=first_run or kind == "backfill")
         stats["flag_notifications"] = alerts.flag_alerts(c, quiet=first_run or kind == "backfill")
         c.commit()
@@ -412,10 +457,50 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
         status, err = "error", f"{e}\n{traceback.format_exc()}"[:4000]
         log.error("Sync failed: %s", err)
     stats["seconds"] = round(time.monotonic() - t0)
-    c.execute("UPDATE sync_runs SET finished_at=now(), status=%s, stats=%s, error=%s WHERE id=%s",
+    c.execute("UPDATE sync_runs SET finished_at=now(), status=%s, stats=%s, error=%s, stage=NULL WHERE id=%s",
               (status, json.dumps(stats), err, run_id))
+    if request_id:
+        c.execute("UPDATE sync_requests SET status = %s, finished_at = now() WHERE id = %s",
+                  ("done" if status == "ok" else "error", request_id))
     c.commit()
+    progress.close()
     c.execute("SELECT pg_advisory_unlock(777)")
     c.close()
     log.info("Sync %s finished: %s", status, stats)
     return stats
+
+
+def take_request() -> dict:
+    """Run a pending Sync now request from the app, if any (cron every minute: `cli requests`).
+
+    A request that finds another sync running is marked already_running and points at that run, so the app can show its
+    progress instead of starting a second one."""
+    c = connect()
+    try:
+        req = c.execute("""SELECT id FROM sync_requests WHERE status = 'pending' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED""").fetchone()
+        if not req:
+            c.rollback()
+            return {}
+        rid = req["id"]
+        # Older pending requests are covered by this run.
+        c.execute("UPDATE sync_requests SET status = 'done', finished_at = now() WHERE status = 'pending' AND id <> %s", (rid,))
+        busy = c.execute("SELECT NOT pg_try_advisory_lock(777) AS busy").fetchone()["busy"]
+        if busy:
+            current = c.execute("SELECT id FROM sync_runs WHERE finished_at IS NULL ORDER BY id DESC LIMIT 1").fetchone()
+            c.execute("UPDATE sync_requests SET status = 'already_running', run_id = %s, picked_at = now(), finished_at = now() WHERE id = %s",
+                      (current["id"] if current else None, rid))
+            c.commit()
+            return {"request": rid, "status": "already_running"}
+        c.execute("SELECT pg_advisory_unlock(777)")
+        c.execute("UPDATE sync_requests SET status = 'running', picked_at = now() WHERE id = %s", (rid,))
+        c.commit()
+    finally:
+        c.close()
+    log.info("Sync now requested from the app (request %d)", rid)
+    out = run("sync", request_id=rid)
+    if not out:
+        # Another sync took the lock in the moment between the check and the start.
+        with conn() as c2:
+            c2.execute("UPDATE sync_requests SET status = 'already_running', finished_at = now() WHERE id = %s AND status = 'running'", (rid,))
+        return {"request": rid, "status": "already_running"}
+    return {"request": rid, "status": "done"}

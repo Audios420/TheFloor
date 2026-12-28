@@ -8,6 +8,7 @@
   stats       recompute leaderboard stats only
   ocr         OCR every scanned paper filing the current reader hasn't read yet (then refresh stats)
   outside     fetch hearings, insider purchases and PAC gifts (each needs its key), then rebuild context flags
+  requests    run a Sync now request from the app if one is waiting (cron, every minute)
 """
 from __future__ import annotations
 
@@ -91,7 +92,13 @@ def main(argv: list[str]) -> None:
             logging.info("No completed sync yet; starting the backfill now (this takes a while).")
             from .sync import run
             run("backfill")
-        os.execv("/usr/local/bin/supercronic", ["/usr/local/bin/supercronic", "-passthrough-logs", "/app/crontab"])
+        os.execv("/usr/local/bin/supercronic", ["/usr/local/bin/supercronic", "-quiet", "-passthrough-logs", "/app/crontab"])
+    elif cmd == "requests":
+        # Every minute from cron: runs a Sync now request from the app, if one is waiting. Quiet when there is none.
+        from .sync import take_request
+        out = take_request()
+        if out:
+            logging.info("Sync request: %s", out)
     elif cmd == "serve":
         db.migrate()
         from .server import serve
