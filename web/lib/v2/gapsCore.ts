@@ -49,12 +49,64 @@ export function stockGaps(seen: SecSeen, have: { financials: number; calls: numb
 /** How one data source fared on the last sync (kv 'sources', written by worker/floor/sources.py). */
 export interface SourceState { ok: boolean; at: string; since?: string; refused?: boolean; error?: string }
 
-/** The plain line for a chamber with no trades, or null when there's nothing to explain. */
-export function chamberNote(chamber: "House" | "Senate", count: number, st: SourceState | null | undefined): string | null {
+/** The last Senate trades file the worker loaded (kv 'senate_file', written by worker/floor/senate_file.py). */
+export interface SenateFile { loaded_at: string; filename?: string | null; reports?: number; trades?: number; newest_filing?: string | null; upload_id?: number }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "Dec 22, 2026" from a YYYY-MM-DD date. */
+function day(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return y && m && d ? `${MONTHS[m - 1]} ${d}, ${y}` : iso;
+}
+/** The calendar day of a timestamp where the owner is (the site's syncs run on Phoenix time). */
+function localDay(at: string): string {
+  const t = Date.parse(at);
+  if (Number.isNaN(t)) return day(at);
+  return new Date(t).toLocaleDateString("en-US", { timeZone: "America/Phoenix", month: "short", day: "numeric", year: "numeric" });
+}
+
+/** When Senate trades were last loaded from a file, for Settings. */
+export function senateFileLine(file: SenateFile | null | undefined): string {
+  if (!file?.loaded_at) return "No Senate trades file loaded yet.";
+  const bits: string[] = [];
+  if (typeof file.trades === "number") bits.push(`${file.trades.toLocaleString("en-US")} ${file.trades === 1 ? "trade" : "trades"} added`);
+  if (file.newest_filing) bits.push(`newest filing ${day(file.newest_filing)}`);
+  return `Senate trades last loaded from a file on ${localDay(file.loaded_at)}${bits.length ? ": " + bits.join(", ") : ""}.`;
+}
+
+/** Where Senate trades come from while the Senate's site is out of reach and a file has been loaded. */
+function fileNote(file: SenateFile, st: SourceState | null | undefined): string {
+  const newest = file.newest_filing ? `, newest filing ${day(file.newest_filing)}` : "";
+  const why = st?.refused ? ", because the Senate's disclosure site refuses this server"
+    : st && !st.ok ? ", because the last try to read the Senate's disclosure site failed" : "";
+  return `Senate trades come from the file uploaded on ${localDay(file.loaded_at)}${newest}. New ones arrive when a newer file is uploaded${why}.`;
+}
+
+/**
+ * The plain line for a chamber with no trades, or null when there's nothing to explain. With a Senate trades file
+ * loaded (and the Senate's site not working for the server), the Senate line says the trades come from that file.
+ */
+export function chamberNote(chamber: "House" | "Senate", count: number, st: SourceState | null | undefined, file?: SenateFile | null): string | null {
+  if (chamber === "Senate" && file?.loaded_at && !st?.ok) return fileNote(file, st);
   if (count > 0 && (!st || st.ok)) return null;
   if (st && !st.ok && st.refused)
     return `${chamber} trades aren't available right now. The ${chamber}'s disclosure site is refusing this server, so ${count ? "no new ones have loaded" : "none have loaded"}.`;
   if (st && !st.ok)
     return `${chamber} trades ${count ? "may be behind" : "aren't available right now"}. The last try to read the ${chamber}'s disclosure site failed, and the next sync tries again.`;
   return count ? null : `No ${chamber} trades have loaded yet. They arrive with the next data sync.`;
+}
+
+/** Lines for every source that's failing, for the status banner and Settings > Data. */
+export function sourceLines(st: Partial<Record<"House" | "Senate", SourceState>>, file?: SenateFile | null): string[] {
+  const out: string[] = [];
+  for (const name of ["House", "Senate"] as const) {
+    const s = st[name];
+    if (!s || s.ok) continue;
+    if (name === "Senate" && file?.loaded_at) { out.push(fileNote(file, s)); continue; }
+    const since = s.since ? ` since ${s.since.slice(0, 10)}` : "";
+    out.push(s.refused
+      ? `${name} trades aren't loading: the ${name}'s disclosure site is refusing this server${since}. Nothing on your side fixes this; the server asks once each sync.`
+      : `${name} trades didn't load on the last sync${since}. The next sync tries again.`);
+  }
+  return out;
 }

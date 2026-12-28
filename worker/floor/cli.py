@@ -10,6 +10,7 @@
   outside     fetch hearings, insider purchases and PAC gifts (each needs its key), then rebuild context flags
   requests    run a Sync now request from the app if one is waiting (cron, every minute)
   scans       read scanned paper filings in the background, apart from the sync (cron, every 30 minutes)
+  senate-file import a Senate trades file the owner uploaded and confirmed in Settings (cron, every minute)
   reconcile   match filers kept unmatched to the member directory now, and list the ones still unmatched
 """
 from __future__ import annotations
@@ -117,6 +118,12 @@ def main(argv: list[str]) -> None:
         out = take_request()
         if out:
             logging.info("Sync request: %s", out)
+    elif cmd == "senate-file":
+        # Every minute from cron: imports a Senate trades file confirmed in Settings (floor/senate_file.py). Quiet when none waits.
+        from .senate_file import run as senate_file
+        out = senate_file()
+        if out:
+            logging.info("Senate trades file: %s", {k: v for k, v in out.items() if k != "context_flags"})
     elif cmd == "reconcile":
         db.migrate()
         from .sync import reconcile_now

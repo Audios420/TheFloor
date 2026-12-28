@@ -4,3 +4,5 @@
 * * * * * python -m floor.cli requests
 # Scanned paper filings, read in the background so syncs and updates don't wait for them (does nothing when none wait)
 */30 * * * * python -m floor.cli scans
+# Senate trades file confirmed in Settings (does nothing when none waits; waits for a running sync)
+* * * * * python -m floor.cli senate-file

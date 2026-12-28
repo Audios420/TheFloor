@@ -3,12 +3,12 @@
 import { NextResponse } from "next/server";
 import { one, q } from "@/lib/db";
 import { currentUser } from "@/lib/users";
-import { sourceIssues, sources } from "@/lib/v2/sources";
+import { senateFile, sourceIssues, sources } from "@/lib/v2/sources";
 
 export const dynamic = "force-dynamic";
 
 async function status() {
-  const [lock, run, request, lastOk, src, lastRun, scans] = await Promise.all([
+  const [lock, run, request, lastOk, src, lastRun, scans, file] = await Promise.all([
     // The worker holds advisory lock 777 for the whole sync, so this is true only while one is really running.
     one<{ running: boolean }>(`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 777 AND granted) AS running`),
     one(`SELECT id, kind, status, stage, progress, started_at, finished_at FROM sync_runs ORDER BY id DESC LIMIT 1`),
@@ -23,8 +23,9 @@ async function status() {
     one<{ running: boolean; value: Record<string, unknown> | null }>(
       `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 778 AND granted) AS running,
               (SELECT value FROM kv WHERE key = 'scans') AS value`),
+    senateFile(),
   ]);
-  return { running: !!lock?.running, run, request, last_ok: lastOk?.at || null, sources: sourceIssues(src),
+  return { running: !!lock?.running, run, request, last_ok: lastOk?.at || null, sources: sourceIssues(src, file),
     last_seconds: lastRun?.seconds ?? null, timings: lastRun?.timings ?? null,
     scans: scans ? { ...(scans.value || {}), running: !!scans.running } : null };
 }
