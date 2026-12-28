@@ -1,12 +1,14 @@
 // The consent form posts here. Runs behind the login middleware; SameSite=Lax keeps the session
-// cookie off cross-site posts, and the Origin check is a second guard.
+// cookie off cross-site posts, and the Origin check (lib/sameOrigin.ts) is a second guard.
 import { NextRequest, NextResponse } from "next/server";
 import { baseUrl, checkAuthorize, issueCode } from "@/lib/oauth";
+import { sameOriginPost } from "@/lib/sameOrigin";
 
 export async function POST(req: NextRequest) {
   const base = baseUrl(req);
-  const origin = req.headers.get("origin");
-  if (origin && origin !== base) return new NextResponse("Bad origin", { status: 403 });
+  if (!sameOriginPost(req.headers.get("origin"), req.headers.get("sec-fetch-site"), base)) {
+    return new NextResponse("Bad origin", { status: 403 });
+  }
   const form = await req.formData();
   const p = new URLSearchParams();
   for (const [k, v] of form.entries()) if (typeof v === "string") p.set(k, v);
