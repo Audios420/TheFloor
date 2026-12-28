@@ -9,6 +9,7 @@
   ocr         OCR every scanned paper filing the current reader hasn't read yet (then refresh stats)
   outside     fetch hearings, insider purchases and PAC gifts (each needs its key), then rebuild context flags
   requests    run a Sync now request from the app if one is waiting (cron, every minute)
+  scans       read scanned paper filings in the background, apart from the sync (cron, every 30 minutes)
   reconcile   match filers kept unmatched to the member directory now, and list the ones still unmatched
 """
 from __future__ import annotations
@@ -104,6 +105,12 @@ def main(argv: list[str]) -> None:
             logging.info("The last sync was cut off; starting it again now.")
             run("resume")
         os.execv("/usr/local/bin/supercronic", ["/usr/local/bin/supercronic", "-quiet", "-passthrough-logs", "/app/crontab"])
+    elif cmd == "scans":
+        # Every 30 minutes from cron: scanned paper filings, read apart from the sync (floor/scans.py). Quiet when none wait.
+        from .scans import run as scans
+        out = scans()
+        if out.get("filings") or out.get("error"):
+            logging.info("Background scans: %s", out)
     elif cmd == "requests":
         # Every minute from cron: runs a Sync now request from the app, if one is waiting. Quiet when there is none.
         from .sync import take_request

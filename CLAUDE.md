@@ -38,6 +38,7 @@ cd worker && pip install -r requirements.txt && pytest -q -m "not slow"   # pars
 - Say when data is missing, and why (`web/lib/v2/gapsCore.ts`): "not loaded yet" versus "this company has none". Don't
   hide an empty panel. Source failures go in kv `sources` (`worker/floor/sources.py`). Never work around a site that
   refuses the server (no proxies, other user agents or scraped copies).
+- Scanned filings (OCR) run in `floor/scans.py` from cron, never inside a sync; outside sites run in threads (`sync.Outside`), one site per thread, each within its limits.
 - Top-score lists rank every buy in the window and fold big filings (`web/lib/v2/topScores.ts`); don't put a row limit back.
 - Paper trading (`/paper`, `web/lib/paper*.ts`, `worker/floor/paper.py`) is pretend money only: never add a call to a brokerage or an
   order through MCP. The server fetches every fill price; never accept one from the page. Keep money in NUMERIC and do the arithmetic in SQL.

@@ -339,6 +339,17 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     records when each company's filing list was read, skips it for 20 hours, and goes never-read, then most-traded first.
     Calls read the most-traded companies' filings first.
 
+41. **Faster syncs** (2026-12-28, branch `claude/faster-sync`). Scanned paper filings left the sync: `floor/scans.py` runs
+    from cron every 30 minutes (`cli scans`) under its own lock (778), for at most `OCR_MINUTES` (25) and
+    `OCR_PER_SYNC` (40) filings, at low priority, committing each filing, so deploys (which wait only for lock 777) and
+    syncs never wait for OCR, and a restart loses at most the filing being read. Trades it adds get prices, returns,
+    stats and flags from it when no sync runs (it takes 777 briefly; a sync or Sync now that finds 777 held with no
+    sync running waits for it); otherwise it notes `refresh_due` and does it next run. The outside sites run in
+    threads alongside prices and stats (`sync.Outside`, `OUTSIDE_GROUPS`), each with its own connection and limits; the
+    three SEC steps share one session in one thread (EDGAR's limit, and calls reads what insiders notes). Lobbying
+    waits 0.55 s with `LDA_API_KEY` (120 a minute) instead of 4.5 s. Every sync stores seconds per step in
+    `stats.timings`; the You page shows the last sync's time and longest steps, and what the scan reader is doing.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups
