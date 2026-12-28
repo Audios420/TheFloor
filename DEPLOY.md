@@ -131,8 +131,8 @@ without quotes in `.env`. `APP_PASSWORD` must not contain `|` because of the `se
 | `COMPOSE_PROFILES` | `standalone` | Makes every `docker compose` command include the Caddy HTTPS proxy, auto-deploy included. |
 | `MCP_TOKEN` | Random, made above | Bearer token for MCP clients that send headers (Claude Code). Empty turns it off. |
 | `BACKFILL_FROM` | `2024-01-01` | How far back the first data load goes. |
-| `OCR_PER_SYNC` | `40` | Scanned paper filings read each sync. `docker-compose.yml` sets this for the worker, so the value here is not used. |
-| `OCR_MINUTES` | `30` | Minutes each sync spends reading scans (the last step before flags and alerts); what's left waits for the next sync. |
+| `OCR_PER_SYNC` | `40` | Scanned paper filings read each run of the background scan job (every 30 minutes, apart from the sync). `docker-compose.yml` sets this for the worker, so the value here is not used. |
+| `OCR_MINUTES` | `25` | Minutes each background scan run spends reading scans; what's left waits for the next run, 30 minutes later. Syncs and updates don't wait for it. |
 | `DATA_GOV_API_KEY` | From api.data.gov | Hearings (Congress.gov) and company PAC gifts (FEC). Empty skips both. |
 | `SEC_USER_AGENT` | `Name email` | Insider buys (Form 4), earnings dates, company finances (XBRL), and earnings call and annual meeting dates (8-K press releases and proxy statements). Empty skips them all. |
 | `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY` | From the person's free Alpaca account (paper trading is enough) | The current price and the 1D and 1W charts on stock pages, about 15 minutes behind. Read by the web app only, never sent to the browser or logged. Only the owner sees Alpaca's prices, because its data is licensed to the account holder; other users, and everyone while these are empty, get Yahoo's. After setting them on a running server, `docker compose up -d web` reloads them. |

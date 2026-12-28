@@ -2,3 +2,5 @@
 15 */6 * * * python -m floor.cli sync
 # Sync now requests from the app's You screen (does nothing when none is waiting)
 * * * * * python -m floor.cli requests
+# Scanned paper filings, read in the background so syncs and updates don't wait for them (does nothing when none wait)
+*/30 * * * * python -m floor.cli scans

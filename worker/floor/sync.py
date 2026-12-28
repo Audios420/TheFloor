@@ -1,12 +1,18 @@
-"""The sync job: members -> House PTRs -> Senate PTRs -> prices -> leaderboard stats -> alerts."""
+"""The sync job: members -> House PTRs -> Senate PTRs -> prices -> leaderboard stats -> alerts.
+
+The outside sites (SEC, hearings, FEC, lobbying, contracts) are read in threads alongside prices and stats, each within
+its own site's limits, and scanned paper filings are read by a separate background job (floor/scans.py), so a sync
+finishes without waiting for them. Each sync records how long every step took (stats["timings"])."""
 from __future__ import annotations
 
 import json
 import logging
 import os
 import re
+import threading
 import time
 import traceback
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
@@ -272,15 +278,21 @@ def ocr_filing(c, s: PoliteSession, client: senate.SenateClient | None, f: dict,
     return n, note
 
 
+# Paper filings this reader version hasn't read yet (unread ones, or ones an older version should read again).
+PENDING_SCANS = """status IN ('paper', 'ocr') AND member_id IS NOT NULL
+    AND (ocr_version IS NULL OR ocr_version < %(full)s OR (ocr_version = 1 AND ocr_note LIKE '%%/40 pages%%'))"""
+
+
+def scans_left(c) -> int:
+    return c.execute(f"SELECT count(*)::int AS n FROM filings WHERE {PENDING_SCANS}", {"full": ocr.FULL_REREAD_BELOW}).fetchone()["n"]
+
+
 def ocr_pending(c, limit: int | None = None, progress=None, minutes: float | None = None) -> dict:
     """OCR paper filings this reader version hasn't tried yet. New paper filings from each sync land here too."""
     # Unread filings first. Filings an older reader already read are re-read only if that version is below
     # ocr.FULL_REREAD_BELOW, or (version 1) if they hit its 40-page cap and may have lost later pages.
-    todo = c.execute("""SELECT id, chamber, source_id, member_id, filing_date, url FROM filings
-                        WHERE status IN ('paper', 'ocr') AND member_id IS NOT NULL
-                          AND (ocr_version IS NULL OR ocr_version < %(full)s
-                               OR (ocr_version = 1 AND ocr_note LIKE '%%/40 pages%%'))
-                        ORDER BY ocr_version IS NOT NULL, filing_date DESC NULLS LAST LIMIT %(limit)s""",
+    todo = c.execute(f"""SELECT id, chamber, source_id, member_id, filing_date, url FROM filings WHERE {PENDING_SCANS}
+                         ORDER BY ocr_version IS NOT NULL, filing_date DESC NULLS LAST LIMIT %(limit)s""",
                      {"full": ocr.FULL_REREAD_BELOW, "limit": limit}).fetchall()
     out = {"filings": 0, "trades": 0, "empty": 0, "errors": 0}
     if not todo:
@@ -337,6 +349,12 @@ def scanned_filings(c, progress, stats: dict) -> dict:
     if not (out.get("trades") or out.get("reticked")):
         return out
     progress("Scanned filings: prices and scores")
+    refresh_after_scans(c, stats)
+    return out
+
+
+def refresh_after_scans(c, stats: dict) -> None:
+    """Prices for new tickers, then returns, stats, unusual flags and option details, for trades that scans added."""
     try:
         stats["house_duplicates_removed"] = stats.get("house_duplicates_removed", 0) + remove_house_duplicates(c)
         c.commit()
@@ -356,42 +374,103 @@ def scanned_filings(c, progress, stats: dict) -> dict:
         c.commit()
     except Exception as e:  # the next sync redoes all of this anyway
         c.rollback()
-        stats["errors"] += 1
+        stats["errors"] = stats.get("errors", 0) + 1
         log.error("Refresh after OCR failed: %s\n%s", e, traceback.format_exc())
-    return out
 
 
-def outside_data(c, progress=None) -> dict:
-    """Hearings, insider purchases, PAC gifts, lobbying and contract awards for context flags. Hearings, insiders and PAC
-    gifts need a free key or contact (.env.example) and are skipped without one; lobbying and contracts need none. Each run fetches only what's new, up to a request budget, so the first fill spreads over syncs."""
-    out = {}
-    since = backfill_from()
-    steps = (
-        # The SEC steps come first: they're quick (EDGAR allows 10 requests a second) and fill the stock page's earnings
-        # dates, finances and calls, while the slower government APIs below wait seconds between requests.
-        ("insiders", insiders.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
-         "INSIDERS_PER_SYNC", 3000),
-        # After insiders: that step notes which filings to read.
-        ("calls", calls.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
-         "CALLS_PER_SYNC", 300),
-        ("financials", financials.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
-         "FINANCIALS_PER_SYNC", 150),
-        ("hearings", hearings.sync, lambda: PoliteSession(min_interval=0.8), "HEARINGS_PER_SYNC", 1500),
-        ("donors", donors.sync, lambda: PoliteSession(min_interval=4), "FEC_PER_SYNC", 600),
-        ("lobbying", lobbying.sync, lambda: PoliteSession(min_interval=4.5), "LDA_PER_SYNC", 300),
-        ("contracts", contracts.sync, lambda: PoliteSession(min_interval=1), "CONTRACTS_PER_SYNC", 400),
-    )
-    for name, fn, session, env, default in steps:
-        if progress:
-            progress(f"Outside data: {name}")
+class Timings:
+    """Seconds per step of a sync, from any thread (stats["timings"])."""
+
+    def __init__(self):
+        self.d: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    @contextmanager
+    def step(self, name: str):
+        t = time.monotonic()
         try:
-            out[name] = fn(c, session(), since, budget=int(os.environ.get(env, default) or 0))
-            c.commit()
+            yield
+        finally:
+            with self._lock:
+                self.d[name] = round(self.d.get(name, 0) + time.monotonic() - t, 1)
+
+
+def _sec_session():
+    return PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or "")
+
+
+def _lda_session():
+    # 15 requests a minute without a key; a free LDA_API_KEY allows 120 (lobbying.py), so wait half a second then.
+    return PoliteSession(min_interval=0.55 if os.environ.get("LDA_API_KEY") else 4.5)
+
+
+# Each group runs in its own thread with its own database connection and its own site's limits. The SEC steps share one
+# session in one thread: they're all EDGAR (10 requests a second at most), and calls reads the filings insiders notes.
+OUTSIDE_GROUPS = (
+    ("SEC filings", (("insiders", insiders.sync, "INSIDERS_PER_SYNC", 3000),
+                     ("calls", calls.sync, "CALLS_PER_SYNC", 300),
+                     ("financials", financials.sync, "FINANCIALS_PER_SYNC", 150)), _sec_session),
+    ("hearings", (("hearings", hearings.sync, "HEARINGS_PER_SYNC", 1500),), lambda: PoliteSession(min_interval=0.8)),
+    ("donors", (("donors", donors.sync, "FEC_PER_SYNC", 600),), lambda: PoliteSession(min_interval=4)),
+    ("lobbying", (("lobbying", lobbying.sync, "LDA_PER_SYNC", 300),), _lda_session),
+    ("contracts", (("contracts", contracts.sync, "CONTRACTS_PER_SYNC", 400),), lambda: PoliteSession(min_interval=1)),
+)
+
+
+class Outside:
+    """Hearings, insider purchases, PAC gifts, lobbying, contract awards, earnings dates, finances and calls, read in
+    threads while the rest of the sync goes on. Hearings, insiders and PAC gifts need a free key or contact
+    (.env.example) and are skipped without one. Each fetches only what's new, up to a request budget, so the first fill
+    spreads over syncs. A failed step never stops the others or the sync."""
+
+    def __init__(self, progress=None, timings: Timings | None = None):
+        self.progress, self.timings = progress, timings or Timings()
+        self.out: dict = {}
+        self.threads: list[threading.Thread] = []
+
+    def _group(self, label: str, steps, session_factory) -> None:
+        since = backfill_from()
+        try:
+            c = connect()
         except Exception as e:
-            c.rollback()
-            out[name] = {"error": str(e)[:300]}
-            log.warning("Outside data step %s failed (will retry next sync): %s", name, e)
-    return out
+            for name, *_ in steps:
+                self.out[name] = {"error": str(e)[:300]}
+            return
+        try:
+            s = session_factory()
+            for name, fn, env, default in steps:
+                if self.progress:
+                    self.progress.part(name, True)
+                try:
+                    with self.timings.step(f"outside: {name}"):
+                        self.out[name] = fn(c, s, since, budget=int(os.environ.get(env, default) or 0))
+                    c.commit()
+                except Exception as e:
+                    c.rollback()
+                    self.out[name] = {"error": str(e)[:300]}
+                    log.warning("Outside data step %s failed (will retry next sync): %s", name, e)
+                finally:
+                    if self.progress:
+                        self.progress.part(name, False)
+        finally:
+            c.close()
+
+    def start(self) -> "Outside":
+        for label, steps, factory in OUTSIDE_GROUPS:
+            t = threading.Thread(target=self._group, args=(label, steps, factory), name=f"outside-{label}", daemon=True)
+            t.start()
+            self.threads.append(t)
+        return self
+
+    def join(self) -> dict:
+        for t in self.threads:
+            t.join()
+        return self.out
+
+
+def outside_data(c=None, progress=None, timings: Timings | None = None) -> dict:
+    """All outside data, waiting for it (cli outside). A sync starts it early and joins it later (see run)."""
+    return Outside(progress, timings).start().join()
 
 
 class Progress:
@@ -400,6 +479,8 @@ class Progress:
 
     def __init__(self, run_id: int):
         self.run_id = run_id
+        self.stage, self.done, self.total, self.parts = "Starting", None, None, []
+        self._lock = threading.Lock()
         try:
             import psycopg
             self.c = psycopg.connect(dsn(), autocommit=True)
@@ -407,11 +488,28 @@ class Progress:
             self.c = None
 
     def __call__(self, stage: str, done: int | None = None, total: int | None = None) -> None:
+        with self._lock:
+            self.stage, self.done, self.total = stage, done, total
+            self._write()
+
+    def part(self, name: str, on: bool) -> None:
+        """An outside step starting or ending in its thread; the stage shows what's running alongside the main one."""
+        with self._lock:
+            if on and name not in self.parts:
+                self.parts.append(name)
+            elif not on and name in self.parts:
+                self.parts.remove(name)
+            self._write()
+
+    def text(self) -> str:
+        return self.stage + (f" · also reading {', '.join(self.parts)}" if self.parts else "")
+
+    def _write(self) -> None:
         if not self.c:
             return
         try:
             self.c.execute("UPDATE sync_runs SET stage = %s, progress = %s WHERE id = %s",
-                           (stage, json.dumps({"done": done, "total": total}) if total else None, self.run_id))
+                           (self.text(), json.dumps({"done": self.done, "total": self.total}) if self.total else None, self.run_id))
         except Exception:
             pass
 
@@ -420,9 +518,30 @@ class Progress:
             self.c.close()
 
 
+# The background scan job (floor/scans.py) takes the sync lock for a few minutes to refresh stats after scans. That's
+# not a sync, so a sync that finds the lock held with no sync running waits for it instead of skipping its turn.
+LOCK_WAIT_MINUTES = 20
+
+
+def sync_running(c) -> bool:
+    """A sync (not the scan job's refresh) holds the lock: a sync_runs row is still open."""
+    return bool(c.execute("SELECT 1 FROM sync_runs WHERE finished_at IS NULL LIMIT 1").fetchone())
+
+
+def _take_lock(c) -> bool:
+    deadline = time.monotonic() + LOCK_WAIT_MINUTES * 60
+    while True:
+        if c.execute("SELECT pg_try_advisory_lock(777) AS ok").fetchone()["ok"]:
+            return True
+        c.rollback()
+        if sync_running(c) or time.monotonic() > deadline:
+            return False
+        time.sleep(10)
+
+
 def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = None) -> dict:
     c = connect()
-    got = c.execute("SELECT pg_try_advisory_lock(777) AS ok").fetchone()["ok"]
+    got = _take_lock(c)
     if not got:
         log.warning("Another sync is running; skipping this one.")
         c.close()
@@ -441,20 +560,23 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
     stats = {k: 0 for k in ("house_filings", "house_trades", "house_paper", "senate_filings", "senate_trades",
                             "senate_paper", "errors", "notifications")}
     t0 = time.monotonic()
+    timings = Timings()
+    outside = None
     try:
         progress("Members and committees")
-        gh = PoliteSession(min_interval=0.2)
-        data = legislators.fetch_all(gh)
-        if _daily(c, "legislators_at") or kind == "backfill":
-            d = legislators.sync_members(c, data)
-            kv_set(c, "legislators_at", datetime.now().isoformat())
+        with timings.step("members"):
+            gh = PoliteSession(min_interval=0.2)
+            data = legislators.fetch_all(gh)
+            if _daily(c, "legislators_at") or kind == "backfill":
+                d = legislators.sync_members(c, data)
+                kv_set(c, "legislators_at", datetime.now().isoformat())
+                c.commit()
+            else:
+                d = legislators.Directory(data["legislators-current.json"], data["legislators-historical.json"])
+            # Fold filers kept unmatched (a title in the name, say) into their member record once the name fits. Runs
+            # first so a sync cut off later still fixes them.
+            stats["members_merged"] = legislators.reconcile_unmatched(c, d)
             c.commit()
-        else:
-            d = legislators.Directory(data["legislators-current.json"], data["legislators-historical.json"])
-        # Fold filers kept unmatched (a title in the name, say) into their member record once the name fits. Runs
-        # first so a sync cut off later still fixes them.
-        stats["members_merged"] = legislators.reconcile_unmatched(c, d)
-        c.commit()
         if _daily(c, "securities_at"):
             try:
                 prices.refresh_securities(c, PoliteSession(min_interval=1))
@@ -467,7 +589,8 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
                                ("Senate", sync_senate, PoliteSession(min_interval=1.5))):
             progress(f"{name} filings")
             try:
-                fn(c, d, sess, stats)
+                with timings.step(name.lower()):
+                    fn(c, d, sess, stats)
                 sources.record(c, name)
             except senate.Refused as e:
                 # The site refuses this server: one request a sync, no retries, and the You screen says so.
@@ -483,43 +606,57 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
             c.commit()
         stats["house_duplicates_removed"] = remove_house_duplicates(c)
         c.commit()
+        # The outside sites are read in threads from here on, alongside prices and stats; each has its own connection
+        # and its own site's limits. Scanned paper filings aren't part of a sync: floor/scans.py reads them in the
+        # background, so nothing here waits for OCR.
+        t_out = time.monotonic()
+        outside = Outside(progress, timings).start()
         if not skip_prices:
             progress("Prices")
-            stats["prices"] = prices.update_all(c, PoliteSession(min_interval=0.35), progress=progress)
+            with timings.step("prices"):
+                stats["prices"] = prices.update_all(c, PoliteSession(min_interval=0.35), progress=progress)
         progress("Paper trading splits and dividends")
         try:
-            stats["paper"] = paper.sync(c, PoliteSession(min_interval=0.35))
+            with timings.step("paper trading"):
+                stats["paper"] = paper.sync(c, PoliteSession(min_interval=0.35))
         except Exception as e:  # never stops the rest of the sync
             c.rollback()
             stats["paper"] = {"error": str(e)[:300]}
         progress("Returns and scores")
-        stats["returns"] = returns.refresh(c)
-        c.commit()
-        n = analytics.compute_member_stats(c)
-        c.commit()
-        log.info("Leaderboard stats for %d members", n)
-        log.info("Track records for %d members", track.compute_track_records(c))
-        log.info("Unusual-trade flags: %d rows changed", signals.compute_unusual(c))
-        c.commit()
-        stats["option_details"] = options.refresh(c)
-        stats["outside_data"] = outside_data(c, progress)
-        # Scanned paper filings come last of the fetching steps: OCR can take minutes a filing, and prices, the SEC
-        # panels and everything above shouldn't wait for it. What it adds gets prices, returns and stats right after.
-        stats["ocr"] = scanned_filings(c, progress, stats)
+        with timings.step("returns and stats"):
+            stats["returns"] = returns.refresh(c)
+            c.commit()
+            n = analytics.compute_member_stats(c)
+            c.commit()
+            log.info("Leaderboard stats for %d members", n)
+            log.info("Track records for %d members", track.compute_track_records(c))
+            log.info("Unusual-trade flags: %d rows changed", signals.compute_unusual(c))
+            c.commit()
+            stats["option_details"] = options.refresh(c)
+            c.commit()
+        progress("Outside data")
+        with timings.step("waiting for outside data"):
+            stats["outside_data"] = outside.join()
+        timings.d["outside data (all, side by side)"] = round(time.monotonic() - t_out, 1)
         progress("Context flags")
-        stats["context_flags"] = context.compute_all(c)
-        c.commit()
+        with timings.step("context flags"):
+            stats["context_flags"] = context.compute_all(c)
+            c.commit()
         progress("Alerts")
-        stats["notifications"] = alerts.generate(c, quiet=first_run or kind == "backfill")
-        stats["flag_notifications"] = alerts.flag_alerts(c, quiet=first_run or kind == "backfill")
-        c.commit()
-        alerts.email_digest(c)
-        c.commit()
+        with timings.step("alerts"):
+            stats["notifications"] = alerts.generate(c, quiet=first_run or kind == "backfill")
+            stats["flag_notifications"] = alerts.flag_alerts(c, quiet=first_run or kind == "backfill")
+            c.commit()
+            alerts.email_digest(c)
+            c.commit()
         status, err = "ok", None
     except Exception as e:
         c.rollback()
         status, err = "error", f"{e}\n{traceback.format_exc()}"[:4000]
         log.error("Sync failed: %s", err)
+        if outside:  # let the threads finish their current step; their connections are their own
+            outside.join()
+    stats["timings"] = timings.d
     stats["seconds"] = round(time.monotonic() - t0)
     c.execute("UPDATE sync_runs SET finished_at=now(), status=%s, stats=%s, error=%s, stage=NULL WHERE id=%s",
               (status, json.dumps(stats), err, run_id))
@@ -577,6 +714,10 @@ def take_request() -> dict:
         busy = c.execute("SELECT NOT pg_try_advisory_lock(777) AS busy").fetchone()["busy"]
         if busy:
             current = c.execute("SELECT id FROM sync_runs WHERE finished_at IS NULL ORDER BY id DESC LIMIT 1").fetchone()
+            if not current:
+                # The scan job is refreshing stats for a few minutes; leave the request waiting for the next minute.
+                c.rollback()
+                return {}
             c.execute("UPDATE sync_requests SET status = 'already_running', run_id = %s, picked_at = now(), finished_at = now() WHERE id = %s",
                       (current["id"] if current else None, rid))
             c.commit()
