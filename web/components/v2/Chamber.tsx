@@ -14,29 +14,34 @@ const W = 358, H = 196, CX = W / 2, CY = 188, R0 = 50, R1 = 172, ROWS = 12, SENA
 const ORDER: Record<string, number> = { D: 0, I: 1, R: 2 };
 export const GOLD_AT = 70;
 
-function place(seats: Seat[]): Placed[] {
-  const radii = Array.from({ length: ROWS }, (_, i) => R0 + ((R1 - R0) * i) / (ROWS - 1));
-  const out: Placed[] = [];
-  for (const [chamber, rows] of [["Senate", radii.slice(0, SENATE_ROWS)], ["House", radii.slice(SENATE_ROWS)]] as const) {
+/**
+ * Seat order shared by the flat Chamber and the 3D Gallery: Senate on the inner rows, House around it, each sorted
+ * Democrats → independents → Republicans from left to right. Returns each seat's angle (π = far left) and row radius.
+ */
+export function arrange<T extends Seat>(seats: T[], r0: number, r1: number, rows = ROWS, senateRows = SENATE_ROWS): (T & { a: number; r: number })[] {
+  const radii = Array.from({ length: rows }, (_, i) => r0 + ((r1 - r0) * i) / (rows - 1));
+  const out: (T & { a: number; r: number })[] = [];
+  for (const [chamber, rowR] of [["Senate", radii.slice(0, senateRows)], ["House", radii.slice(senateRows)]] as const) {
     const group = seats.filter((s) => s.chamber === chamber)
       .sort((a, b) => (ORDER[a.party || "I"] - ORDER[b.party || "I"]) || String(a.state).localeCompare(String(b.state)) || a.full_name.localeCompare(b.full_name));
     const n = group.length;
     if (!n) continue;
-    const sum = rows.reduce((s, r) => s + r, 0);
+    const sum = rowR.reduce((s, r) => s + r, 0);
     let left = n;
     const pts: { a: number; r: number }[] = [];
-    rows.forEach((r, k) => {
-      const k_n = k === rows.length - 1 ? left : Math.round((n * r) / sum);
+    rowR.forEach((r, k) => {
+      const k_n = k === rowR.length - 1 ? left : Math.round((n * r) / sum);
       left -= k_n;
       for (let j = 0; j < k_n; j++) pts.push({ a: Math.PI - ((j + 0.5) / k_n) * Math.PI, r });
     });
     pts.sort((p, q) => q.a - p.a);
-    group.forEach((s, i) => {
-      const p = pts[i];
-      out.push({ ...s, a: p.a, x: CX + p.r * Math.cos(p.a), y: CY - p.r * Math.sin(p.a) });
-    });
+    group.forEach((s, i) => out.push({ ...s, a: pts[i].a, r: pts[i].r }));
   }
   return out;
+}
+
+function place(seats: Seat[]): Placed[] {
+  return arrange(seats, R0, R1).map((s) => ({ ...s, x: CX + s.r * Math.cos(s.a), y: CY - s.r * Math.sin(s.a) }));
 }
 
 export default function Chamber({ seats, highlight, interactive = true }: { seats: Seat[]; highlight?: string; interactive?: boolean }) {
