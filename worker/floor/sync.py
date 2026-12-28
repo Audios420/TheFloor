@@ -10,7 +10,7 @@ import traceback
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
-from . import (alerts, analytics, context, contracts, donors, financials, hearings, house, insiders, legislators, lobbying, ocr, options,
+from . import (alerts, analytics, calls, context, contracts, donors, financials, hearings, house, insiders, legislators, lobbying, ocr, options,
                prices, returns,
                senate, signals, track)
 from .db import conn, connect, dsn, kv_get, kv_set
@@ -318,6 +318,9 @@ def outside_data(c, progress=None) -> dict:
         ("hearings", hearings.sync, lambda: PoliteSession(min_interval=0.8), "HEARINGS_PER_SYNC", 1500),
         ("insiders", insiders.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
          "INSIDERS_PER_SYNC", 3000),
+        # After insiders: that step notes which filings to read.
+        ("calls", calls.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
+         "CALLS_PER_SYNC", 300),
         ("donors", donors.sync, lambda: PoliteSession(min_interval=4), "FEC_PER_SYNC", 600),
         ("lobbying", lobbying.sync, lambda: PoliteSession(min_interval=4.5), "LDA_PER_SYNC", 300),
         ("contracts", contracts.sync, lambda: PoliteSession(min_interval=1), "CONTRACTS_PER_SYNC", 400),

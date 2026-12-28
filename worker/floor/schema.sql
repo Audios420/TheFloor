@@ -416,3 +416,33 @@ CREATE TABLE IF NOT EXISTS sync_requests (
 -- Live progress of the running sync, written from a separate connection so it shows before the sync commits.
 ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS stage TEXT;
 ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS progress JSONB;
+
+-- Earnings calls and annual shareholder meetings from SEC filings (floor/calls.py). event_filings lists candidate 8-Ks
+-- and proxy statements noted by the Form 4 step; company_events holds what was found in them. Only dates, times and the
+-- address of the company's or webcast host's own page are kept, never audio or transcripts.
+CREATE TABLE IF NOT EXISTS event_filings (
+  accession    TEXT PRIMARY KEY,
+  ticker       TEXT NOT NULL,
+  cik          BIGINT NOT NULL,
+  form         TEXT NOT NULL,
+  filed        DATE NOT NULL,
+  primary_doc  TEXT NOT NULL,
+  items        TEXT,
+  parsed_at    TIMESTAMPTZ,
+  found        INTEGER,
+  tries        INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS event_filings_todo ON event_filings (filed DESC) WHERE parsed_at IS NULL;
+CREATE TABLE IF NOT EXISTS company_events (
+  ticker      TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('earnings_call', 'annual_meeting')),
+  event_date  DATE NOT NULL,
+  time_text   TEXT,
+  starts_at   TIMESTAMPTZ,
+  url         TEXT,
+  accession   TEXT,
+  source_url  TEXT,
+  filed       DATE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (ticker, kind, event_date)
+);

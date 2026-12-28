@@ -8,11 +8,12 @@ import { optionLabel, shortDated } from "@/components/v2/TradeCard";
 import { forget, useData } from "@/components/v2/data";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
 import { day, pct, shortRange, shortMoney } from "@/lib/format";
+import { safeLink, type CallItem, type Calls } from "@/lib/callsPlan";
 
 interface StockT { id: number; type: "buy" | "sell" | "exchange"; amount_low: number | null; amount_high: number | null; trade_date: string | null; disclosure_date: string | null; option_kind: string | null; option_strike?: number | null; option_expiry?: string | null; slug: string; full_name: string; party: string | null; state: string | null; chamber: string }
 interface Fin { period: string; period_end: string; cash: number | null; debt: number | null; revenue: number | null; net_income: number | null }
 interface Stock { ticker: string; name: string; sector: string; industry: string | null; prices: Candle[]; trades: StockT[]; watching: boolean;
-  earnings?: string[]; financials?: Fin[];
+  earnings?: string[]; financials?: Fin[]; calls?: Calls;
   lobbying?: { year: number; quarter: number; amount: number; filings: number; issues: string[] }[];
   contracts?: { q_start: string; amount: number }[] }
 
@@ -106,6 +107,46 @@ function Financials({ rows }: { rows: Fin[] }) {
   );
 }
 
+const CALL_NAME: Record<CallItem["kind"], string> = { earnings_call: "Earnings call", annual_meeting: "Annual shareholder meeting" };
+const longDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** One call: what, when, whether the date is confirmed, and a link out to the company's or webcast host's page. */
+function CallRow({ c, past }: { c: CallItem; past?: boolean }) {
+  // A past meeting's page is for that year's meeting only, so it isn't offered afterwards.
+  const link = past && c.kind === "annual_meeting" ? null : safeLink(c.url);
+  const action = past ? "Replay page" : c.status === "estimated" ? "Investor page" : c.kind === "annual_meeting" ? "Meeting page" : "Listen";
+  const when = longDay.format(new Date(c.date + "T12:00:00Z")) + (c.time ? ` · ${c.time}` : "");
+  return (
+    <div className="v-call">
+      <div className="v-call__main">
+        <b>{CALL_NAME[c.kind]}</b>
+        <small>{when}</small>
+        <small className="v-muted">{c.status === "estimated" ? c.basis : past ? "Held" : "Confirmed in the company's SEC filing"}
+          {c.source_url && <> · <a href={c.source_url} target="_blank" rel="noopener noreferrer nofollow">filing</a></>}</small>
+      </div>
+      {link && (
+        <a className="v-call__link" href={link.url} target="_blank" rel="noopener noreferrer nofollow" aria-label={`${action} on ${link.host}, opens in a new tab`}>
+          {action} <span>{link.host} ↗</span>
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** Upcoming and past earnings calls and annual meetings. Hidden when nothing is known. */
+function CallsPanel({ calls }: { calls: Calls }) {
+  if (!calls.upcoming.length && !calls.past.length) return null;
+  return (
+    <div className="v-card v-panel">
+      <div className="v-panel__head"><h3>Shareholder calls</h3>{calls.upcoming.length > 0 && <span className="v-muted">Next {day(calls.upcoming[0].date)}</span>}</div>
+      {calls.upcoming.map((c) => <CallRow key={c.kind + c.date} c={c} />)}
+      {calls.past.length > 0 && <p className="v-call__sub">Recent</p>}
+      {calls.past.map((c) => <CallRow key={c.kind + c.date} c={c} past />)}
+      <p className="v-note">Dates and links come from the company's SEC filings. Links open the company's or its webcast host's own page; nothing is recorded or kept here, and not every company keeps replays. Estimated dates follow last year's pattern until the company files the real one. Voting at an annual meeting needs the control number from your proxy card; guests can usually listen.</p>
+    </div>
+  );
+}
+
 export default function StockPage() {
   const { ticker } = useParams<{ ticker: string }>();
   const router = useRouter();
@@ -188,6 +229,7 @@ export default function StockPage() {
             <p className="v-note">{range === 1 ? "5-minute candles for the latest trading day, 9:30 AM to 4 PM New York time." : range === 7 ? "30-minute candles for the last five trading days, regular hours only." : "Daily candles from the day's open, high, low and close."}{prices.some((p) => p.volume) ? " Volume is below." : ""}{intraday && liveData?.volume_note ? " " + liveData.volume_note : ""} Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : ""}</p>
           </div>
           {!!s.financials?.length && <Financials rows={s.financials} />}
+          {s.calls && <CallsPanel calls={s.calls} />}
           <div className="v-tiles">
             <div className="v-card v-tile"><b className="up">{buys.length}</b><small>Buys by Congress, 90 days</small></div>
             <div className="v-card v-tile"><b className="down">{sells.length}</b><small>Sells by Congress, 90 days</small></div>

@@ -1,6 +1,7 @@
 """SEC EDGAR Form 4: company insiders' open-market purchases, and the insider_buy context flag.
 
-The same submissions files also give earnings release dates (floor/earnings.py).
+The same submissions files also give earnings release dates (floor/earnings.py) and the filings that name earnings
+calls and annual meetings (floor/calls.py).
 
 The SEC asks every automated client to identify itself, so this step runs only when SEC_USER_AGENT is set to a name and
 contact email, e.g. "TheFloor you@example.com". It stays under the SEC's 10 requests a second.
@@ -16,7 +17,7 @@ import os
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 
-from . import earnings
+from . import calls, earnings
 from .flagstore import replace_flags
 from .net import PoliteSession
 
@@ -143,6 +144,8 @@ def sync(c, s: PoliteSession, since: date, budget: int = 3000) -> dict:
             recent = j.get("filings", {}).get("recent", {})
             forms = form4_list(recent)
             out["earnings"] = out.get("earnings", 0) + earnings.save(c, w["ticker"], earnings.earnings_list(recent))
+            # Recent 8-Ks and proxy statements that may name a call or the annual meeting (read by floor/calls.py).
+            calls.note(c, w["ticker"], cik, recent)
             lo = w["first"] - timedelta(days=INSIDER_DAYS)
             # Older filings live in extra files; read the ones that overlap the window.
             for f in j.get("filings", {}).get("files", []):
