@@ -393,11 +393,12 @@ ALTER TABLE prices ADD COLUMN IF NOT EXISTS low    DOUBLE PRECISION;
 ALTER TABLE prices ADD COLUMN IF NOT EXISTS volume BIGINT;
 
 -- Quarterly figures from the SEC's XBRL companyfacts API (floor/financials.py). A figure the company doesn't tag in a
--- way we recognise stays NULL; nothing is estimated. Q4 flows are the year's total minus the first three quarters.
+-- way we recognise stays NULL; nothing is estimated. A fiscal fourth quarter's flows are the fiscal year's total minus
+-- the three quarters inside it.
 CREATE TABLE IF NOT EXISTS financials (
   ticker      TEXT NOT NULL,
-  period      TEXT NOT NULL,                -- calendar quarter, e.g. CY2025Q3
-  period_end  DATE NOT NULL,
+  period      TEXT NOT NULL,                -- the calendar quarter the company's quarter mostly falls in, e.g. CY2025Q3
+  period_end  DATE NOT NULL,                -- the company's own quarter end (FedEx's was 2025-08-31 for CY2025Q3)
   cash        DOUBLE PRECISION,             -- cash and cash equivalents at the quarter's end
   debt        DOUBLE PRECISION,             -- long-term debt (current and non-current) at the quarter's end
   revenue     DOUBLE PRECISION,             -- for the quarter
@@ -409,6 +410,10 @@ CREATE TABLE IF NOT EXISTS financials_meta (
   fetched_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   status      TEXT NOT NULL                 -- ok / none (no XBRL facts, e.g. an ETF) / error
 );
+-- bank: the company reports a bank's balance-sheet lines, so a missing cash or debt figure is explained as such.
+-- parser_version: financials.PARSER_VERSION when the company was read; older rows are read again on the next syncs.
+ALTER TABLE financials_meta ADD COLUMN IF NOT EXISTS bank BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE financials_meta ADD COLUMN IF NOT EXISTS parser_version INT NOT NULL DEFAULT 1;
 
 -- Sync now (Settings > Data): the web app adds a request, the worker picks it up within a minute (cli requests).
 CREATE TABLE IF NOT EXISTS sync_requests (

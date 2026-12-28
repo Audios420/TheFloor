@@ -184,7 +184,7 @@ export const V2_TOOLS: McpTool[] = [
     run: async (a) => {
       const t = String(a.ticker || "").toUpperCase().trim();
       if (!t) throw new Error("ticker is required");
-      const [sec, lobbying, contracts, earnings, insiders, flagged, fin, events, reports] = await Promise.all([
+      const [sec, lobbying, contracts, earnings, insiders, flagged, fin, events, reports, finMeta] = await Promise.all([
         one(`SELECT name, sector, industry FROM securities WHERE ticker = $1`, [t]),
         q(`SELECT year, quarter, amount::float, filings, issues FROM lobbying WHERE ticker = $1 ORDER BY year DESC, quarter DESC LIMIT 8`, [t]),
         q(`SELECT q_start, fiscal_year, fiscal_q, amount::float FROM contract_awards WHERE ticker = $1 ORDER BY q_start DESC LIMIT 8`, [t]),
@@ -196,17 +196,21 @@ export const V2_TOOLS: McpTool[] = [
         q<EventRow>(`SELECT kind, to_char(event_date, 'YYYY-MM-DD') AS event_date, time_text, starts_at, url, source_url
                      FROM company_events WHERE ticker = $1 AND event_date >= current_date - 400 ORDER BY event_date`, [t]),
         q<{ d: string }>(`SELECT to_char(d, 'YYYY-MM-DD') AS d FROM earnings_dates WHERE ticker = $1 AND d >= current_date - 400`, [t]),
+        // to_jsonb, so this still works before the worker has added the column.
+        one<{ bank: boolean | null }>(`SELECT (to_jsonb(m) ->> 'bank')::boolean AS bank FROM financials_meta m WHERE m.ticker = $1`, [t]),
       ]);
       const inTicker = flagged.filter((r: any) => r.ticker === t);
       return {
         ticker: t, security: sec,
         lobbying: lobbying.reverse(), contracts: contracts.reverse(), earnings_dates: earnings, insider_buys: insiders,
-        quarterly_financials: fin,
+        quarterly_financials: fin, financials_bank: !!finMeta?.bank,
         calls: plan(events, reports.map((r) => r.d), new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date())),
         flagged_trades: shape(inTicker),
         flag_caveats: caveatsFor(inTicker),
         note: "Lobbying and contracts are matched to the company by name, so a subsidiary can be missed or a similar name counted. " +
-          "Quarterly financials use calendar quarters; a null figure means the company doesn't tag it in a standard way, and Q4 flows are the year minus Q1 to Q3. " +
+          "Quarterly financials are labelled by the calendar quarter each company quarter mostly covers, and period_end is the company's own quarter end " +
+          "(FedEx's quarters ended in August, November, February and May until 2026); a fiscal fourth quarter's flows are the fiscal year minus its first three. " +
+          "A null figure means the company doesn't tag it in a standard way; financials_bank true means the company is a bank, which reports cash and debt differently. " +
           "Calls with status estimated follow last year's dates until the company files the real one; links open the company's or webcast host's page. " +
           "Each source fills in only after its sync has run; an empty list can mean no data yet. " + NOTE,
       };
