@@ -12,10 +12,11 @@ and donor (floor/donors.py).
 """
 from __future__ import annotations
 
-import json
 import logging
 from datetime import date, timedelta
 from statistics import median
+
+from .flagstore import replace_flags
 
 log = logging.getLogger(__name__)
 
@@ -70,7 +71,7 @@ WHERE t.trade_date BETWEEN %(e)s::date - %(back)s AND %(e)s::date - 1 AND t.disc
 
 def compute_election_flags(c, today: date | None = None) -> int:
     """Rebuild held_past_election flags. Returns how many trades are flagged."""
-    rows = []
+    found: dict[int, dict] = {}
     for e in elections(today):
         for r in c.execute(CANDIDATES_SQL, {"e": e, "back": LOOKBACK}):
             if not on_ballot(r["chamber"], r["senate_class"], e.year):
@@ -78,13 +79,9 @@ def compute_election_flags(c, today: date | None = None) -> int:
             usual = median(r["lags"]) if r["usual_n"] and r["usual_n"] >= USUAL_MIN else None
             if held_past_election(r["trade_date"], r["disclosure_date"], e, usual):
                 lag = (r["disclosure_date"] - r["trade_date"]).days
-                rows.append((r["id"], {"election": e.isoformat(), "lag": lag,
-                                       "usual": round(usual) if usual is not None else None, "late": lag > LEGAL_DAYS}))
-    c.execute("DELETE FROM trade_flags WHERE kind = 'held_past_election'")
-    for tid, detail in rows:
-        c.execute("INSERT INTO trade_flags (trade_id, kind, detail) VALUES (%s, 'held_past_election', %s)",
-                  (tid, json.dumps(detail)))
-    return len(rows)
+                found[r["id"]] = {"election": e.isoformat(), "lag": lag,
+                                  "usual": round(usual) if usual is not None else None, "late": lag > LEGAL_DAYS}
+    return replace_flags(c, "held_past_election", found)
 
 
 def compute_all(c) -> dict:

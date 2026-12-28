@@ -16,8 +16,24 @@ export interface V2Trade {
   ticker: string | null; asset: string; company: string | null; type: "buy" | "sell" | "exchange";
   amount_low: number | null; amount_high: number | null; trade_date: string | null; disclosure_date: string | null;
   filing_lag_days: number | null; source?: "efile" | "ocr"; option_kind?: string | null;
+  option_strike?: number | null; option_expiry?: string | null;
   chg: number | null; chg_disc?: number | null; floor_score?: number | null; reasons?: string[];
   owner?: string; flags?: TradeFlag[];
+}
+
+/** "Call option · $120 strike · expires Feb 21", with whatever details the filing gave. */
+export function optionLabel(t: Pick<V2Trade, "option_kind" | "option_strike" | "option_expiry">): string {
+  const parts = [OPTION[t.option_kind || ""] || "Option"];
+  if (t.option_strike) parts.push("$" + Number(t.option_strike).toLocaleString() + " strike");
+  if (t.option_expiry) parts.push("expires " + day(t.option_expiry));
+  return parts.join(" · ");
+}
+
+/** An option expiring within 60 days of the trade: a bet on a move soon. */
+export function shortDated(t: Pick<V2Trade, "option_kind" | "option_expiry" | "trade_date">): boolean {
+  if (!t.option_kind || !t.option_expiry || !t.trade_date) return false;
+  const days = (Date.parse(t.option_expiry) - Date.parse(t.trade_date)) / 864e5;
+  return days >= 0 && days <= 60;
 }
 
 export default function TradeCard({ t, hideMember }: { t: V2Trade; hideMember?: boolean }) {
@@ -53,7 +69,8 @@ export default function TradeCard({ t, hideMember }: { t: V2Trade; hideMember?: 
         )}
       </div>
       <div className="v-trade__foot">
-        {t.option_kind && <span className="v-chip v-chip--plain">{OPTION[t.option_kind] || "Option"}</span>}
+        {t.option_kind && <span className="v-chip v-chip--plain">{optionLabel(t)}</span>}
+        {shortDated(t) && <span className="v-chip v-chip--plain" title="Expires within 60 days of the trade">Short-dated</span>}
         {t.owner && OWNER_LABEL[t.owner] && <span className="v-chip v-chip--plain">{OWNER_LABEL[t.owner]}</span>}
         {t.source === "ocr" && <span className="v-chip v-chip--plain" title="Read from a scanned paper filing; may contain reading errors">Scanned</span>}
         {chips.map((r) => <span key={r} className={`v-chip${r === "ran_up" ? " v-chip--warn" : ""}`}>{REASON_LABEL[r] || r}</span>)}

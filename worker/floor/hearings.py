@@ -10,12 +10,12 @@ may be matched to a committee the member joined later.
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 from bisect import bisect_left
 from datetime import date, datetime, timedelta
 
+from .flagstore import replace_flags
 from .names import core_name, mentions
 from .net import PoliteSession
 
@@ -158,9 +158,8 @@ def compute_flags(c) -> int:
     hearings = c.execute("""SELECT event_id, congress, chamber, committee_ids, committees, title, meeting_type, status,
                                    starts_at, witness_orgs FROM hearings
                             WHERE starts_at IS NOT NULL ORDER BY starts_at""").fetchall()
-    c.execute("DELETE FROM trade_flags WHERE kind = 'before_hearing'")
     if not hearings:
-        return 0
+        return replace_flags(c, "before_hearing", {})
     index = HearingIndex(hearings)
     seats: dict[int, set[str]] = {}
     for r in c.execute("SELECT member_id, committee_id FROM member_committees"):
@@ -169,14 +168,12 @@ def compute_flags(c) -> int:
     trades = c.execute("""SELECT t.id, t.member_id, t.trade_date, s.name FROM trades t JOIN securities s ON s.ticker = t.ticker
                           WHERE t.ticker IS NOT NULL AND t.trade_date >= %s AND t.member_id = ANY(%s)""",
                        (first, list(seats))).fetchall()
-    n = 0
+    found: dict[int, dict] = {}
     for t in trades:
         core = core_name(t["name"])
         if not core or not t["trade_date"]:
             continue
         m = find_match(t["trade_date"], core, seats[t["member_id"]], index)
         if m:
-            c.execute("INSERT INTO trade_flags (trade_id, kind, detail) VALUES (%s, 'before_hearing', %s)",
-                      (t["id"], json.dumps(m)))
-            n += 1
-    return n
+            found[t["id"]] = m
+    return replace_flags(c, "before_hearing", found)

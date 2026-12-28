@@ -35,7 +35,6 @@ def test_held_past_election_rule():
 
 
 def test_election_flags_in_db(db):
-    e = date(2024, 11, 5)
     m = db.member("House Member")
     for k in range(6):  # usual pace: 15 days
         d = date(2024, 3, 1) + timedelta(days=10 * k)

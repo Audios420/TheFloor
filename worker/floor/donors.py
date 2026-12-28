@@ -19,6 +19,7 @@ import logging
 import os
 from datetime import date
 
+from .flagstore import replace_flags
 from .names import core_name, words
 from .net import PoliteSession
 
@@ -173,12 +174,10 @@ GROUP BY t.id
 
 def compute_flags(c) -> int:
     """Rebuild donor flags from stored PAC gifts. Returns how many trades are flagged."""
-    c.execute("DELETE FROM trade_flags WHERE kind = 'donor'")
-    n = 0
+    found: dict[int, dict] = {}
     for r in c.execute(FLAGS_SQL, {}).fetchall():  # {} so %% reads as %
         gifts = r["gifts"]
         detail = {"pac": gifts[0]["pac"], "total": round(sum(g["total"] for g in gifts)),
                   "cycles": sorted({g["cycle"] for g in gifts})}
-        c.execute("INSERT INTO trade_flags (trade_id, kind, detail) VALUES (%s, 'donor', %s)", (r["id"], json.dumps(detail)))
-        n += 1
-    return n
+        found[r["id"]] = detail
+    return replace_flags(c, "donor", found)

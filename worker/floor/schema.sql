@@ -250,10 +250,12 @@ CREATE TABLE IF NOT EXISTS member_track_record (
 
 -- Unusual-trade reasons for recent buys (floor/signals.py): size, first_position, direct, fast_filer, top_trader.
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS unusual TEXT[];
--- Alert rules for signals (in-app): a new cluster buy, and a buy by a top trader.
+-- Alert rules for signals (in-app): a new cluster buy, a buy by a top trader, a high Floor Score, 2+ members selling a
+-- watched stock (watch_exit), and new context flags (flag_election, flag_hearing, flag_insider).
 ALTER TABLE alert_rules DROP CONSTRAINT IF EXISTS alert_rules_rule_check;
 ALTER TABLE alert_rules ADD CONSTRAINT alert_rules_rule_check
-  CHECK (rule IN ('big_trade', 'committee_sector', 'late_filing', 'cluster', 'top_trader'));
+  CHECK (rule IN ('big_trade', 'committee_sector', 'late_filing', 'cluster', 'top_trader',
+                  'high_score', 'watch_exit', 'flag_election', 'flag_hearing', 'flag_insider'));
 -- Session generation per user: session cookies carry it; a password change or reset bumps it, signing out older cookies.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS session_gen INT NOT NULL DEFAULT 0;
 
@@ -342,3 +344,8 @@ CREATE TABLE IF NOT EXISTS pac_gifts (                          -- PAC money to 
   PRIMARY KEY (committee_id, recipient_id, cycle)
 );
 CREATE INDEX IF NOT EXISTS pac_gifts_recipient_idx ON pac_gifts (recipient_id);
+
+-- Option details from filing text (floor/options.py), where the filer wrote them.
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS option_strike NUMERIC(12,2);
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS option_expiry DATE;
+-- More alert rules (high_score, watch_exit, flag_*) are in alert_rules_rule_check above.

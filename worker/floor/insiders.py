@@ -9,12 +9,12 @@ sales are ignored, and insiders often buy for their own reasons (a planned purch
 """
 from __future__ import annotations
 
-import json
 import logging
 import os
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 
+from .flagstore import replace_flags
 from .net import PoliteSession
 
 log = logging.getLogger(__name__)
@@ -193,8 +193,7 @@ GROUP BY t.id, t.trade_date
 
 def compute_flags(c) -> int:
     """Rebuild insider_buy flags from stored purchases. Returns how many trades are flagged."""
-    c.execute("DELETE FROM trade_flags WHERE kind = 'insider_buy'")
-    n = 0
+    found: dict[int, dict] = {}
     for r in c.execute(FLAGS_SQL, {"days": INSIDER_DAYS}).fetchall():
         names: list[str] = []
         for b in r["buys"]:
@@ -204,6 +203,5 @@ def compute_flags(c) -> int:
         total = sum(b["value"] or 0 for b in r["buys"])
         detail = {"count": len(r["buys"]), "people": len(names), "names": names[:3], "first": r["buys"][0]["date"],
                   "last": r["buys"][-1]["date"], "value": round(total) if total else None}
-        c.execute("INSERT INTO trade_flags (trade_id, kind, detail) VALUES (%s, 'insider_buy', %s)", (r["id"], json.dumps(detail)))
-        n += 1
-    return n
+        found[r["id"]] = detail
+    return replace_flags(c, "insider_buy", found)

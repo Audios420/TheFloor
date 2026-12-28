@@ -43,7 +43,9 @@ export async function ensureUserDefaults(uid: number): Promise<void> {
   await pool.query("INSERT INTO alert_settings (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [uid]);
   await pool.query(`INSERT INTO alert_rules (user_id, rule, enabled, threshold) VALUES
       ($1, 'big_trade', true, 100000), ($1, 'committee_sector', true, NULL), ($1, 'late_filing', false, 45),
-      ($1, 'cluster', true, NULL), ($1, 'top_trader', true, NULL) ON CONFLICT DO NOTHING`, [uid]);
+      ($1, 'cluster', true, NULL), ($1, 'top_trader', true, NULL), ($1, 'high_score', true, 70),
+      ($1, 'watch_exit', true, NULL), ($1, 'flag_election', true, NULL), ($1, 'flag_hearing', true, NULL),
+      ($1, 'flag_insider', true, NULL) ON CONFLICT DO NOTHING`, [uid]);
 }
 
 export async function listUsers(): Promise<{ id: number; username: string; created_at: string; owner: boolean }[]> {

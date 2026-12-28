@@ -23,6 +23,11 @@ const RULES: [string, string][] = [
   ["late_filing", "Late filings (over 45 days)"],
   ["cluster", "New cluster buy forms (3+ members, 30 days)"],
   ["top_trader", "Top trader buys (top 20% by 90-day record)"],
+  ["high_score", "High Floor Score buys (70 or more; change the level on the new You screen)"],
+  ["watch_exit", "2 or more members sell a stock you watch within 30 days"],
+  ["flag_election", "Flag: disclosure held past the member's election"],
+  ["flag_hearing", "Flag: trade before a hearing that names the company"],
+  ["flag_insider", "Flag: company insiders bought too"],
 ];
 
 function ago(ts: string): string {
