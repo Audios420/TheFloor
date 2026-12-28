@@ -4,6 +4,7 @@ import { CHG_SQL, TRADE_COLS } from "@/lib/sql";
 import { clusters } from "@/lib/signals";
 import { seats } from "@/lib/v2/chamber";
 import { scoreAll, scoreContext } from "@/lib/v2/score";
+import { attachFlags } from "@/lib/v2/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export async function GET() {
       members: lit.length,
       new_clusters: cl.filter((c: any) => String(c.latest_disclosure) >= weekAgo).length,
     },
-    worth,
+    worth: await attachFlags(worth),
     clusters: cl.slice(0, 3),
     tape,
   });

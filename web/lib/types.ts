@@ -70,6 +70,8 @@ export interface MemberDetail extends MemberLite {
   in_office: boolean;
   bioguide: string | null;
   committees: { id: string; name: string; role: string | null; sectors: string[] }[];
+  family?: { owner: string; trades: number; volume: number | null; measured: number; vs_spy: number | null; latest: string | null }[];
+  flagged?: any[];
   following: boolean;
   bell: boolean;
   /** How their stock buys did when copied on the disclosure date, per horizon (days). */

@@ -216,6 +216,19 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - Checked: typecheck and production build, and every screen run locally against a preview database with fictional
       sample data (no real data was available after the server was taken down).
 
+30. **Family view and election-timing flag** (2026-12-28, branch `claude/family-election`). First of the "what to track
+    next" ideas.
+    - New table `trade_flags` (worker `floor/context.py`) for context flags: coincidences worth a look on a trade. They are
+      shown on trade cards and member pages but never feed the Floor Score until each one is backtested.
+    - `held_past_election`: traded before a general election the member was on the ballot for (House every even year;
+      Senate by class, new column `members.senate_class`), disclosed after it, when at their usual pace (median lag over the
+      prior 24 months, 5+ trades) or the 45-day deadline it would have been public before the vote, and 14+ days slower
+      than usual. General elections only; it doesn't know whether a House member was retiring.
+    - Family view: "Whose account" panel on the member page (trades, rough amount and points vs the S&P 500 since
+      disclosure, per owner: own, spouse, joint, child), owner tag on trade cards, and Trades filters "Spouse or family"
+      and "Flagged timing".
+    - `STATS_VERSION` 6, so the worker computes the flags once at start.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

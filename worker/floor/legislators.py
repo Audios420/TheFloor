@@ -168,13 +168,14 @@ def upsert_person(c, d: Directory, p: Person, chamber: str) -> int:
     first = p.nickname or p.first
     full = p.official if p.official else f"{first} {p.last}"
     district = int(t["district"]) if t.get("district") not in (None, "") else None
-    vals = (first, p.last, full, chamber, party_code(t.get("party")), t["state"], district, p.bioguide in d.current_ids)
+    sclass = int(t["class"]) if chamber == "Senate" and t.get("class") not in (None, "") else None
+    vals = (first, p.last, full, chamber, party_code(t.get("party")), t["state"], district, p.bioguide in d.current_ids, sclass)
     if row:
         c.execute("""UPDATE members SET first_name=%s, last_name=%s, full_name=%s, chamber=%s, party=%s, state=%s,
-                     district=%s, in_office=%s, updated_at=now() WHERE id=%s""", vals + (row["id"],))
+                     district=%s, in_office=%s, senate_class=%s, updated_at=now() WHERE id=%s""", vals + (row["id"],))
         return row["id"]
     return c.execute("""INSERT INTO members (first_name, last_name, full_name, chamber, party, state, district, in_office,
-                        bioguide, slug) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                        senate_class, bioguide, slug) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                      vals + (p.bioguide, unique_slug(c, full))).fetchone()["id"]
 
 

@@ -11,9 +11,12 @@ import { grade } from "@/components/v2/grade";
 import { ErrorLine, Footer, Seg, Skeleton, partyName } from "@/components/v2/ui";
 import type { MemberDetail } from "@/lib/types";
 import { day, pct, shortMoney, shortRange } from "@/lib/format";
+import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
+import { FLAGS_NOTE, OWNER_LABEL } from "@/components/v2/flags";
 
 type P = "1M" | "3M" | "1Y" | "All";
 const PAST: Record<string, string> = { buy: "Bought", sell: "Sold", exchange: "Exchanged" };
+const WHOSE: Record<string, string> = { Self: "Their own", Spouse: "Spouse", Joint: "Joint", Dependent: "Child" };
 
 export default function MemberPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -106,6 +109,39 @@ export default function MemberPage() {
             </div>
           )}
 
+          {m.family && m.family.length > 0 && (m.family.length > 1 || m.family[0].owner !== "Self") && (() => {
+            const total = m.family.reduce((n, f) => n + (f.volume || 0), 0) || 1;
+            return (
+              <div className="v-card v-panel">
+                <div className="v-panel__head"><h3>Whose account</h3></div>
+                {m.family.map((f) => (
+                  <div key={f.owner} style={{ padding: "8px 0" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                      <b>{WHOSE[f.owner] || f.owner}</b><small className="v-muted">{f.trades} trade{f.trades === 1 ? "" : "s"}</small>
+                    </div>
+                    <div className="v-bar"><i style={{ width: `${Math.max(2, Math.round(((f.volume || 0) / total) * 100))}%` }} /></div>
+                    <small className="v-muted">
+                      {f.volume ? `About ${shortMoney(f.volume)}` : "Amount unknown"}
+                      {f.measured > 0 && f.vs_spy !== null
+                        ? <> · <b className={f.vs_spy >= 0 ? "up" : "down"}>{f.vs_spy > 0 ? "+" : ""}{f.vs_spy.toFixed(1)} points</b> vs the S&amp;P 500 on {f.measured} buy{f.measured === 1 ? "" : "s"}</>
+                        : " · no measured buys yet"}
+                    </small>
+                  </div>
+                ))}
+                <p className="v-note">The STOCK Act covers a spouse&apos;s and dependent children&apos;s trades too. A filing doesn&apos;t say who made the decision. Points ahead of the S&amp;P 500 are measured from each disclosure date.</p>
+                {m.family.some((f) => f.owner !== "Self") && <Link className="v-note" style={{ display: "block", color: "var(--gold)" }} href={`/trades?f=family&q=${encodeURIComponent(m.full_name)}`}>See their spouse and family trades ›</Link>}
+              </div>
+            );
+          })()}
+
+          {m.flagged && m.flagged.length > 0 && (
+            <section className="v-section">
+              <header className="v-section__head"><h2>Flagged timing</h2></header>
+              <div className="v-stack">{m.flagged.map((t: V2Trade) => <TradeCard key={t.id} t={t} hideMember />)}</div>
+              <p className="v-note">{FLAGS_NOTE}</p>
+            </section>
+          )}
+
           {prof && prof.holdings.length > 0 && (
             <div className="v-card v-panel">
               <div className="v-panel__head"><h3>Top holdings</h3></div>
@@ -129,7 +165,7 @@ export default function MemberPage() {
                   <div key={t.id} className="v-card v-li">
                     <div className="v-li__main">
                       <b>{PAST[t.type]} {t.ticker ? <Link href={`/s/${t.ticker}`} className="v-tick">{t.ticker}</Link> : (t.name || t.asset)} <span className="v-muted">{shortRange(t.low, t.high)}</span></b>
-                      <small>Disclosed {day(t.disclosed)} · traded {day(t.traded)}{t.option ? ` · ${t.option} option` : ""}{t.source === "ocr" ? " · Scanned" : ""}</small>
+                      <small>Disclosed {day(t.disclosed)} · traded {day(t.traded)}{OWNER_LABEL[t.owner] ? ` · ${OWNER_LABEL[t.owner]}` : ""}{t.option ? ` · ${t.option} option` : ""}{t.source === "ocr" ? " · Scanned" : ""}</small>
                     </div>
                     {t.chg_disc !== null && t.chg_disc !== undefined && !t.option && <div className="v-li__end"><b className={t.chg_disc >= 0 ? "up" : "down"}>{pct(t.chg_disc)}</b>since disclosed</div>}
                   </div>

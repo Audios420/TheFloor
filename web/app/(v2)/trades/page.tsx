@@ -4,10 +4,12 @@ import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
+import { FLAGS_NOTE } from "@/components/v2/flags";
 
 const FILTERS = [
   { v: "all", label: "All" }, { v: "buy", label: "Buys" }, { v: "sell", label: "Sells" }, { v: "senate", label: "Senate" },
   { v: "house", label: "House" }, { v: "big", label: "Over $50K" }, { v: "committee", label: "Committee sector" },
+  { v: "family", label: "Spouse or family" }, { v: "flagged", label: "Flagged timing" },
 ];
 const SORTS = [
   { v: "new", label: "Newest disclosed" }, { v: "score", label: "Highest Floor Score" }, { v: "gain", label: "Best since disclosed" },
@@ -67,7 +69,7 @@ function Trades() {
         {rows === null ? <Skeleton n={4} /> : rows.length ? rows.map((t) => <TradeCard key={t.id} t={t} />) : <p className="v-empty">No trades match.</p>}
       </div>
       {more && <div className="v-row" style={{ justifyContent: "center" }}><button type="button" className="v-btn" onClick={() => load(next)}>Load more</button></div>}
-      <Footer note={sort === "score" ? "Highest Floor Score lists buys disclosed in the last 60 days." : undefined} />
+      <Footer note={sort === "score" ? "Highest Floor Score lists buys disclosed in the last 60 days." : f === "flagged" ? FLAGS_NOTE : undefined} />
       {sheet && (
         <div className="v-sheet" role="dialog" aria-modal="true" aria-label="Filter and sort" onClick={(e) => { if (e.target === e.currentTarget) setSheet(false); }}>
           <div className="v-sheet__panel">

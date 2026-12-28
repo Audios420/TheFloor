@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { feedRows, isSort } from "@/lib/feed";
 import { scoreContext } from "@/lib/v2/score";
 import { withScores } from "@/lib/v2/withScores";
+import { attachFlags } from "@/lib/v2/flags";
 
 export const dynamic = "force-dynamic";
 
 const PAGE = 30;
-const FILTERS = new Set(["all", "buy", "sell", "senate", "house", "big", "committee"]);
+const FILTERS = new Set(["all", "buy", "sell", "senate", "house", "big", "committee", "family", "flagged"]);
 
 /** The Feed with Floor Scores. ?f=&sort=(feed sorts or "score")&q=&offset= */
 export async function GET(req: NextRequest) {
@@ -24,10 +25,10 @@ export async function GET(req: NextRequest) {
       .filter((r) => r.floor_score !== null)
       .sort((a, b) => (b.floor_score! - a.floor_score!) || String(b.disclosure_date).localeCompare(String(a.disclosure_date)));
     const page = scored.slice(offset, offset + PAGE);
-    return NextResponse.json({ trades: page, more: offset + PAGE < scored.length, next: offset + PAGE });
+    return NextResponse.json({ trades: await attachFlags(page), more: offset + PAGE < scored.length, next: offset + PAGE });
   }
   if (!isSort(sort)) return NextResponse.json({ error: "bad sort" }, { status: 400 });
   const rows = await feedRows({ f, sort, query, limit: PAGE + 1, offset });
   const trades = await withScores(rows.slice(0, PAGE), ctx);
-  return NextResponse.json({ trades, more: rows.length > PAGE, next: offset + PAGE });
+  return NextResponse.json({ trades: await attachFlags(trades), more: rows.length > PAGE, next: offset + PAGE });
 }

@@ -256,3 +256,16 @@ ALTER TABLE alert_rules ADD CONSTRAINT alert_rules_rule_check
   CHECK (rule IN ('big_trade', 'committee_sector', 'late_filing', 'cluster', 'top_trader'));
 -- Session generation per user: session cookies carry it; a password change or reset bumps it, signing out older cookies.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS session_gen INT NOT NULL DEFAULT 0;
+
+-- Context flags (floor/context.py): coincidences worth a look on a trade, such as a disclosure held until after the
+-- member's own election. Kept apart from trades.unusual so they never feed the Floor Score until they are backtested.
+CREATE TABLE IF NOT EXISTS trade_flags (
+  trade_id     BIGINT NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+  kind         TEXT NOT NULL,              -- held_past_election (more kinds come with new data sources)
+  detail       JSONB NOT NULL DEFAULT '{}'::jsonb,
+  computed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (trade_id, kind)
+);
+CREATE INDEX IF NOT EXISTS trade_flags_kind_idx ON trade_flags (kind);
+-- Senate class (1, 2 or 3) from congress-legislators, to know which November a senator is on the ballot.
+ALTER TABLE members ADD COLUMN IF NOT EXISTS senate_class INT;
