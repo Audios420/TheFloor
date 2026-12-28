@@ -1,0 +1,41 @@
+/* Live bits of the v2 screens (components/v2/live.tsx). Motion is opacity and transform only; under Reduce Motion
+   v2.css turns every animation off, and the rules at the end say the same here. */
+
+/* A zero-height sticky rail: the pill and the sync line float over the page and never push the list down. */
+/* It sits above the page title (over the eyebrow line) at rest, and stays at the top of the screen when scrolled. */
+.v-livebar { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 10px); height: 0; margin-top: -16px; margin-bottom: 16px; z-index: 30; pointer-events: none; }
+.v-livebar > * { position: absolute; left: 50%; top: 0; transform: translateX(-50%); pointer-events: auto; white-space: nowrap;
+  animation: v-live-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes v-live-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+.v-pill { min-height: 44px; padding: 0 18px; border-radius: 100px; border: 1px solid rgba(212, 166, 74, 0.55); background: #151A28;
+  color: var(--text); font: 500 13.5px/1 var(--sans); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); cursor: pointer; }
+.v-pill b { color: var(--gold); font-weight: 600; }
+.v-pill:disabled { opacity: 0.7; cursor: default; }
+.v-pill:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.v-syncline { margin: 0; display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 14px; border-radius: 100px;
+  background: #10141F; border: 1px solid var(--line); color: var(--sec); font: 400 12.5px/1 var(--sans);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+.v-syncline i { width: 6px; height: 6px; border-radius: 50%; background: var(--gold); flex: none; animation: v-live-breathe 1.6s ease-in-out infinite; }
+@keyframes v-live-breathe { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+
+/* The stock price: counts to a new value, with a brief green or red wash behind it. */
+.v-pricefig { position: relative; display: inline-block; font-variant-numeric: tabular-nums; }
+.v-pricefig::after { content: ""; position: absolute; inset: -2px -6px; border-radius: 8px; opacity: 0; pointer-events: none; }
+.v-pricefig.is-up::after { background: rgba(61, 220, 151, 0.22); animation: v-live-flash 1.2s ease-out both; }
+.v-pricefig.is-down::after { background: rgba(255, 90, 95, 0.22); animation: v-live-flash 1.2s ease-out both; }
+@keyframes v-live-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+/* A time like "2:59 PM ET" never breaks across lines. */
+.v-nowrap { white-space: nowrap; }
+.v-pricetag { color: var(--text); font-weight: 500; }
+.v-live__meta .v-pricefig::after { inset: -1px -4px; }
+.v-pricetag.is-live { color: var(--up); }
+/* The dot breathes only for a real-time price in the regular session (live.tsx PriceTag). */
+.v-live__dot--on { animation: v-live-breathe 2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .v-livebar > *, .v-syncline i, .v-live__dot--on, .v-pricefig::after { animation: none !important; }
+  .v-pricefig::after { opacity: 0 !important; }
+}

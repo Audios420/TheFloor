@@ -35,7 +35,7 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-section__head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 20px 12px; }
 .v-section__head h2 { font: 400 28px/1.1 var(--serif); margin: 0; }
 .v-section__head a { color: var(--gold); font-weight: 500; font-size: 13px; }
-.v-skel { border-radius: var(--r); background: linear-gradient(90deg, var(--card), var(--card2), var(--card)); background-size: 200% 100%; animation: v-shimmer 1.4s infinite; }
+.v-skel { border-radius: var(--r); background: linear-gradient(90deg, var(--card), var(--card2), var(--card)); background-size: 200% 100%; animation: v-shimmer 1.4s infinite, v-fade 0.25s ease-out 0.12s backwards; }
 @keyframes v-shimmer { to { background-position: -200% 0; } }
 
 /* chamber */
@@ -54,7 +54,7 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 @keyframes v-pulse { 50% { opacity: 0.55; } }
 @keyframes v-glow { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: none; } }
 .v-chamber__pick { margin: 10px 8px 0; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 16px; }
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 16px; animation: v-rise 0.3s cubic-bezier(.2,.9,.2,1); }
 .v-chamber__pick div { display: grid; gap: 2px; }
 .v-chamber__pick b { font-weight: 600; }
 .v-chamber__pick span, .v-chamber__pick small { font-size: 12px; } .v-chamber__pick small { color: var(--sec); }
@@ -81,7 +81,9 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-stats small { font-size: 11px; color: var(--sec); }
 
 /* ticker tape */
-.v-tape { margin-top: 22px; overflow: hidden; border-block: 1px solid rgba(212, 166, 74, 0.14); background: #0C111D; white-space: nowrap; }
+.v-tape { margin-top: 22px; overflow: hidden; border-block: 1px solid rgba(212, 166, 74, 0.14); background: #0C111D; white-space: nowrap;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
+.v-tape:hover .v-tape__track, .v-tape:focus-within .v-tape__track { animation-play-state: paused; }
 .v-tape__track { display: inline-flex; gap: 28px; padding: 11px 0; animation: v-tape 38s linear infinite; font: 500 12px/1 var(--mono); }
 .v-tape__track a b { color: var(--text); margin-right: 6px; font-weight: 500; }
 @keyframes v-tape { to { transform: translateX(-50%); } }
@@ -90,7 +92,9 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-ring { position: relative; display: inline-grid; place-items: center; flex: none; }
 .v-ring svg { position: absolute; inset: 0; }
 .v-ring__track { fill: none; stroke: rgba(255, 255, 255, 0.08); }
-.v-ring__arc { fill: none; stroke: var(--gold); stroke-linecap: round; transition: stroke-dashoffset 0.9s cubic-bezier(0.23, 1, 0.32, 1); filter: drop-shadow(0 0 4px rgba(212, 166, 74, 0.6)); }
+.v-ring__arc { fill: none; stroke: var(--gold); stroke-linecap: round; transition: stroke-dashoffset 0.9s cubic-bezier(0.23, 1, 0.32, 1); filter: drop-shadow(0 0 4px rgba(212, 166, 74, 0.6));
+  animation: v-ring-fill 1s cubic-bezier(0.23, 1, 0.32, 1) 0.12s backwards; }
+@keyframes v-ring-fill { from { stroke-dashoffset: var(--v-c); } }
 .v-ring b { position: relative; font-family: var(--serif); font-weight: 400; line-height: 1; }
 .v-badge { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; font: 600 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--line); }
 .v-badge--sell { color: var(--down); background: rgba(255, 90, 95, 0.08); }
@@ -136,12 +140,18 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
   background: rgba(255, 255, 255, 0.05); font-weight: 600; font-size: 13px; }
 .v-btn--gold { background: var(--gold); color: #1A1406; border-color: var(--gold); }
 .v-btn[disabled] { opacity: 0.5; }
-.v-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 100px; background: rgba(255, 255, 255, 0.06); }
-.v-seg button { border: 0; background: none; padding: 7px 13px; border-radius: 100px; font-size: 12px; font-weight: 600; color: var(--sec); min-height: 32px; }
+.v-seg { position: relative; display: inline-flex; padding: 3px; gap: 2px; border-radius: 100px; background: rgba(255, 255, 255, 0.06); }
+.v-seg button { position: relative; z-index: 1; border: 0; background: none; padding: 7px 13px; border-radius: 100px; font-size: 12px; font-weight: 600; color: var(--sec); min-height: 32px;
+  transition: color 0.2s, transform 0.15s; -webkit-tap-highlight-color: transparent; }
 .v-seg button.is-on { background: var(--gold); color: #1A1406; }
-.v-sheet { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.55); display: flex; align-items: flex-end; justify-content: center; }
+.v-seg.has-pill button.is-on { background: none; }
+.v-seg__pill { position: absolute; left: 0; top: 3px; bottom: 3px; border-radius: 100px; background: var(--gold); box-shadow: 0 2px 10px rgba(212, 166, 74, 0.3);
+  transition: transform 0.32s cubic-bezier(.2,.9,.2,1), width 0.32s cubic-bezier(.2,.9,.2,1); }
+.v-sheet { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.55); display: flex; align-items: flex-end; justify-content: center; animation: v-fade 0.2s ease-out; }
 .v-sheet__panel { width: 100%; max-width: 600px; background: #0E1220; border-top: 1px solid rgba(212, 166, 74, 0.2); border-radius: 26px 26px 0 0;
-  padding: 18px 20px calc(env(safe-area-inset-bottom, 0px) + 20px); display: grid; gap: 14px; max-height: 80dvh; overflow: auto; }
+  padding: 18px 20px calc(env(safe-area-inset-bottom, 0px) + 20px); display: grid; gap: 14px; max-height: 80dvh; overflow: auto;
+  animation: v-sheet-up 0.32s cubic-bezier(.2,.9,.2,1); }
+@keyframes v-sheet-up { from { transform: translateY(60px); opacity: 0.4; } }
 .v-sheet__panel h3 { font: 400 24px var(--serif); margin: 0; }
 .v-sheet__panel p { margin: 0; font-size: 12px; color: var(--sec); }
 .v-opts { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -193,15 +203,24 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-horizons b { display: block; font: 400 22px var(--serif); }
 .v-horizons small { font-size: 11px; color: var(--sec); }
 .v-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.06); margin-top: 6px; overflow: hidden; }
-.v-bar i { display: block; height: 100%; background: var(--gold); }
+.v-bar i { display: block; height: 100%; background: var(--gold); transform-origin: left center; animation: v-grow 0.7s cubic-bezier(.2,.8,.2,1) 0.15s backwards; }
 
 /* tab bar */
 .v-tabbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; z-index: 20; width: 100%; max-width: 600px; display: flex; justify-content: space-around;
   padding: 8px 8px calc(env(safe-area-inset-bottom, 0px) + 10px); background: rgba(11, 15, 25, 0.82);
   -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); border-top: 1px solid rgba(255, 255, 255, 0.08); }
-.v-tabbar a { display: grid; justify-items: center; gap: 3px; min-width: 56px; min-height: 48px; padding-top: 4px; color: var(--sec); font-size: 10px; font-weight: 500; }
-.v-tabbar svg { width: 24px; height: 24px; }
+.v-tabbar a { display: grid; justify-items: center; gap: 3px; min-width: 56px; min-height: 48px; padding-top: 4px; color: var(--sec); font-size: 10px; font-weight: 500;
+  transition: color 0.25s; -webkit-tap-highlight-color: transparent; }
+.v-tabbar svg { width: 24px; height: 24px; transition: transform 0.15s; }
 .v-tabbar a.is-on { color: var(--gold); }
+.v-tabbar a.is-on svg { animation: v-pop 0.34s cubic-bezier(.3,1.5,.5,1); }
+.v-tabbar a:active svg { transform: scale(0.86); }
+/* The five tabs share the bar evenly (space-around, equal widths), so slot i is a fifth of the inner width. */
+.v-tabbar__ind { position: absolute; top: -1px; left: 8px; width: calc((100% - 16px) / 5); height: 2px; pointer-events: none;
+  transform: translateX(calc(var(--tab, 0) * 100%)); transition: transform 0.38s cubic-bezier(.2,.9,.2,1), opacity 0.2s; }
+.v-tabbar__ind::before { content: ""; display: block; width: 28px; height: 2px; margin: 0 auto; border-radius: 0 0 2px 2px; background: var(--gold); box-shadow: 0 0 10px rgba(212, 166, 74, 0.75); }
+.v-tabbar__ind.is-off { opacity: 0; }
+@keyframes v-pop { from { transform: scale(0.82); } }
 
 .v-footer { margin: 34px 20px 0; text-align: center; font-size: 11px; color: var(--sec); display: grid; gap: 6px; }
 .v-footer a { color: var(--gold); }
@@ -212,6 +231,7 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
   .v2 *, .v2 *::before, .v2 *::after { animation: none !important; transition: none !important; }
   .v-seat.is-lit, .v-seat.is-gold, .v-chair.is-on { opacity: 1; }
   .v-chart__a { stroke-dashoffset: 0; }
+  .v-new::after, .v-chamber__ping { opacity: 0; }
 }
 @media (min-width: 900px) {
   .v-title { font-size: 56px; }
@@ -329,3 +349,61 @@ a.v-li__main { color: inherit; text-decoration: none; }
 .v-ver__row span { color: var(--sec); }
 .v-ver__row code { font-family: var(--mono); }
 .v-note.gold { color: var(--gold); }
+
+/* ---------- Motion (dynamic pass) ----------
+   Everything here animates transform and opacity only, uses "from" keyframes so each element ends on its own styles
+   (an .is-grey row still ends at half opacity), and is switched off by the reduced-motion block above. */
+
+/* Page entry: app/(v2)/template.tsx wraps each page. backwards fill, so no transform stays on the wrapper afterwards
+   (a lasting transform would pin the fixed bottom sheets to it). */
+.v-enter { animation: v-page 0.22s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes v-page { from { opacity: 0; transform: translateY(6px); } }
+
+/* Lists: cards and rows rise in with a small stagger when they are first put on the page (a CSS animation runs once,
+   when an element is inserted, so a background refresh that keeps the same rows doesn't replay it). The delay stops
+   growing after the 8th item, so a long list is all in within about half a second. */
+.v-stack > .v-card, .v-list > .v-card, .v-tiles > .v-tile, .v-panel, .v-gradecard {
+  animation: v-item 0.32s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--v-i, 0) * 32ms); }
+:is(.v-stack, .v-list, .v-tiles, .v-qbars) > :nth-child(2) { --v-i: 1; }
+:is(.v-stack, .v-list, .v-tiles, .v-qbars) > :nth-child(3) { --v-i: 2; }
+:is(.v-stack, .v-list, .v-tiles, .v-qbars) > :nth-child(4) { --v-i: 3; }
+:is(.v-stack, .v-list, .v-tiles, .v-qbars) > :nth-child(5) { --v-i: 4; }
+:is(.v-stack, .v-list, .v-tiles, .v-qbars) > :nth-child(6) { --v-i: 5; }
+:is(.v-stack, .v-list, .v-tiles, .v-qbars) > :nth-child(7) { --v-i: 6; }
+:is(.v-stack, .v-list, .v-tiles, .v-qbars) > :nth-child(n+8) { --v-i: 7; }
+@keyframes v-item { from { opacity: 0; transform: translateY(8px); } }
+
+/* A trade (or row) that arrived while the page was open: shown at once, no stagger, with a soft gold glow that fades
+   out over about 2 s. Add class "v-new" (TradeCard takes className). */
+.v2 .v-new, .v2 :is(.v-stack, .v-list) > .v-new { position: relative; animation: v-new-in 0.3s cubic-bezier(.2,.8,.2,1); animation-delay: 0s; }
+.v2 .v-new::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; opacity: 0;
+  box-shadow: 0 0 0 1px rgba(212, 166, 74, 0.75), 0 0 24px rgba(212, 166, 74, 0.35); animation: v-new-glow 2.2s ease-out; }
+@keyframes v-new-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes v-new-glow { from, 20% { opacity: 1; } }
+
+/* Press feedback on things you tap: cards give a little, buttons and chips a little more. */
+.v2 a.v-card, .v2 button.v-card, .v-trade { transition: transform 0.18s cubic-bezier(.2,.8,.2,1), border-color 0.2s; -webkit-tap-highlight-color: transparent; }
+.v2 a.v-card:active, .v2 button.v-card:active, .v-trade:has(> .v-trade__open:active) { transform: scale(0.985); }
+.v-btn, .v-opt, .v-chip--copy, .v-gear, .v-call__link, .v-back { transition: transform 0.15s, border-color 0.2s, color 0.2s, background-color 0.2s; -webkit-tap-highlight-color: transparent; }
+.v-btn:not([disabled]):active, .v-opt:active, .v-chip--copy:active, .v-gear:active, .v-call__link:active, .v-seg button:active { transform: scale(0.95); }
+.v-back:active { transform: translateX(-3px); }
+@media (hover: hover) {
+  .v2 a.v-card:hover, .v-trade:has(> .v-trade__open:hover) { border-color: rgba(212, 166, 74, 0.28); }
+  .v-opt:hover, .v-btn:not(.v-btn--gold):not([disabled]):hover { border-color: rgba(212, 166, 74, 0.4); }
+}
+
+/* Bars fill from empty when they first appear. */
+@keyframes v-grow { from { transform: scaleX(0); } }
+@keyframes v-grow-y { from { transform: scaleY(0); } }
+.v2 .v-flow__bar i { animation: v-grow 0.7s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--fi, 0) * 40ms + 80ms); }
+.v2 .v-flow__bar i.buy { transform-origin: left center; }
+.v2 .v-flow__bar i.sell { transform-origin: right center; }
+.v2 .v-qbars i { transform-origin: center bottom; animation: v-grow-y 0.6s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--v-i, 0) * 40ms + 100ms); }
+/* Cluster party split: segments light up left to right (ClusterCard sets --si). */
+.v-split i { animation: v-seg-in 0.4s ease-out backwards; animation-delay: calc(var(--si, 0) * 28ms + 120ms); }
+@keyframes v-seg-in { from { opacity: 0; transform: scaleY(0.3); } }
+
+/* Chamber (member page): slow rings around the member's seat, three times, then still; one quick ring on a tap. */
+.v-chamber__ping { fill: none; stroke: var(--gold); stroke-width: 1.2; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center;
+  animation: v-ripple 1.8s ease-out 0.5s 3 backwards; }
+.v-chamber__ping--tap { stroke: #fff; animation: v-ripple 0.7s ease-out; }

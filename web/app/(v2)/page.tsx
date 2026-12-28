@@ -6,6 +6,7 @@ import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
 import ClusterCard, { type Cluster } from "@/components/v2/ClusterCard";
 import MoneyFlow from "@/components/v2/MoneyFlow";
 import { useCountUp, useData } from "@/components/v2/data";
+import { LiveBar, toTop, useMarks, usePulse } from "@/components/v2/live";
 import { ErrorLine, Footer, Section, Skeleton } from "@/components/v2/ui";
 import { shortMoney } from "@/lib/format";
 
@@ -20,18 +21,32 @@ interface Today {
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** The trade cards on the screen, to mark the ones a refresh brought. */
+const keys = (d: Today | undefined): number[] => (d ? d.worth.map((t) => t.id) : []);
+
 function Stat({ n, label }: { n: number | undefined; label: string }) {
   const v = useCountUp(n);
   return <div><b>{n === undefined ? "–" : v}</b><small>{label}</small></div>;
 }
 
 export default function TodayPage() {
-  const { data, error } = useData<Today>("/api/v2/today");
+  const { data, error, reload } = useData<Today>("/api/v2/today");
+  const live = usePulse();
+  const fresh = useMarks<number>();
+  // New trades are offered by a pill, never slid in on their own; tapping it reloads the screen and marks what arrived.
+  const showNew = async () => {
+    const before = keys(data), floor = live.baseId ?? Infinity;
+    const d = await reload();
+    // Only trades newer than what was on screen: an older one moving into the top three isn't new.
+    if (d) { fresh.mark(before, keys(d).filter((id) => id > floor)); toTop(); }
+  };
   const { data: status } = useData<{ issues?: string[] }>("/api/status");
   const now = new Date();
   const tape = data?.tape || [];
   return (
     <>
+      {/* Floats at the top of the screen (zero height), so it never moves the list or covers a control. */}
+      <LiveBar live={live} onShow={showNew} />
       <header className="v-head">
         <p className="v-eyebrow">{DAYS[now.getDay()]}, {MONTHS[now.getMonth()]} {now.getDate()} · The Floor</p>
         <h1 className="v-title">This week on the <em>floor</em></h1>
@@ -69,7 +84,7 @@ export default function TodayPage() {
       )}
       <Section title="Worth a look" action="All trades ›" href="/trades?sort=score">
         <div className="v-stack">
-          {!data ? <Skeleton n={3} /> : data.worth.length ? data.worth.map((t) => <TradeCard key={t.id} t={t} />)
+          {!data ? <Skeleton n={3} /> : data.worth.length ? data.worth.map((t) => <TradeCard key={t.id} t={t} className={fresh.is(t.id) ? "v-new" : undefined} />)
             : <p className="v-empty">No scored buys were disclosed in the last three weeks.</p>}
         </div>
       </Section>

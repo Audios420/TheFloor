@@ -7,6 +7,8 @@ import CandleChart, { type Candle, type CandleDot } from "@/components/v2/Candle
 import PaperTrade from "@/components/v2/PaperTrade";
 import { optionLabel, shortDated } from "@/components/v2/TradeCard";
 import { forget, useData } from "@/components/v2/data";
+import { ExtLine, PriceFigure, PriceTag, useRefreshWhile } from "@/components/v2/live";
+import { priceRefreshMs } from "@/lib/v2/pulseCore";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
 import { day, pct, shortRange, shortMoney } from "@/lib/format";
 import { safeLink, type CallItem, type Calls } from "@/lib/callsPlan";
@@ -64,20 +66,22 @@ const SOURCE: Record<Live["source"], string> = {
   alpaca_iex: "Live from one exchange (IEX) through Alpaca, so it can differ a little from the whole market",
   yahoo: "Up to about 15 minutes behind, from Yahoo Finance",
 };
-const SESSION: Record<Live["session"], string> = { pre: "Pre-market", regular: "Market open", after: "After hours", closed: "Market closed" };
 
-/** The current price with its time, its source and how far behind it is, over the chart. */
+/**
+ * The current price over the chart: it counts to each new value with a brief green or red flash, and always says what
+ * kind of price it is (real time, delayed, at close), its "as of" time and its source (components/v2/live.tsx).
+ */
 function LivePrice({ v }: { v: Live }) {
   if (v.price === null || !v.as_of) return null;
   const chg = v.prev_close ? (v.price / v.prev_close - 1) * 100 : null;
   return (
     <div className="v-live">
       <div className="v-panel__head" style={{ marginBottom: 2 }}>
-        <h3>${v.price.toFixed(2)}</h3>
+        <h3><PriceFigure value={v.price} /></h3>
         {chg !== null && <span className={chg >= 0 ? "up" : "down"}>{pct(chg)} on the day</span>}
       </div>
-      <p className="v-live__meta"><span className={`v-live__dot v-live__dot--${v.session}`} />{SESSION[v.session]} · as of {etTime(v.as_of)}</p>
-      {v.ext_price !== null && v.ext_as_of && <p className="v-live__meta">{v.ext_session === "pre" ? "Pre-market" : "After hours"}: ${v.ext_price.toFixed(2)} at {etTime(v.ext_as_of)}</p>}
+      <PriceTag v={v} fmt={etTime} />
+      <ExtLine v={v} fmt={etTime} />
       <p className="v-note" style={{ margin: "2px 0 10px" }}>{SOURCE[v.source]}.</p>
     </div>
   );
@@ -179,8 +183,12 @@ export default function StockPage() {
   const [range, setRange] = useState<number>(92);
   const intraday = range === 1 || range === 7;
   // Today's candles also carry the current price, so they load with the page; the week loads when it's picked.
-  const { data: today, error: todayErr } = useData<Live>(`/api/stocks/${ticker}/live?range=1D`);
-  const { data: week, error: weekErr } = useData<Live>(range === 7 ? `/api/stocks/${ticker}/live?range=1W` : null);
+  const { data: today, error: todayErr, reload: reloadToday } = useData<Live>(`/api/stocks/${ticker}/live?range=1D`);
+  const { data: week, error: weekErr, reload: reloadWeek } = useData<Live>(range === 7 ? `/api/stocks/${ticker}/live?range=1W` : null);
+  // While the tab is visible and the market is in a session, ask again at the server's cache time (never faster);
+  // nothing when it's closed. Every price still comes through the server route and its cache.
+  useRefreshWhile(reloadToday, today ? priceRefreshMs(today.session, "1D") : null);
+  useRefreshWhile(reloadWeek, range === 7 && week ? priceRefreshMs(week.session, "1W") : null);
   const [busy, setBusy] = useState(false);
   const watch = async () => {
     if (!s) return;
