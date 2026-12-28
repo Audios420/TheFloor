@@ -62,6 +62,8 @@ services:
     depends_on:
       db: { condition: service_healthy }
       analytics: { condition: service_started }
+    # .env reaches the web app whole, ALPACA_KEY_ID and ALPACA_SECRET_KEY included (recent prices, read server-side).
+    # Each deploy of a new commit recreates this container and so rereads .env; otherwise `docker compose up -d web` does.
     env_file: .env
     environment:
       DATABASE_URL: postgresql://floor:${POSTGRES_PASSWORD}@db:5432/floor

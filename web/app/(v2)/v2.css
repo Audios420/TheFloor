@@ -257,3 +257,9 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-sync__bar i { display: block; height: 100%; background: var(--gold); border-radius: 4px; transition: width 0.6s ease; }
 .v-sync__bar.is-indet i { width: 35%; animation: v-indet 1.4s ease-in-out infinite; }
 @keyframes v-indet { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+/* Recent price over the stock chart (round 2) */
+.v-live__meta { margin: 0; color: var(--sec); font-size: 12.5px; display: flex; align-items: center; gap: 6px; }
+.v-live__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sec); flex: none; }
+.v-live__dot--regular { background: var(--up); box-shadow: 0 0 0 3px rgba(61, 220, 151, 0.18); }
+.v-live__dot--pre, .v-live__dot--after { background: var(--gold); }
+.v-live__chg { margin: -2px 0 8px; font-size: 13px; }
