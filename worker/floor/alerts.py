@@ -8,7 +8,7 @@ import ssl
 from email.message import EmailMessage
 
 from . import signals
-from .score import Scorer
+from .score import MAX_LAG_DAYS, Scorer
 from .db import kv_get, kv_set
 
 log = logging.getLogger(__name__)
@@ -80,7 +80,10 @@ def generate(c, quiet: bool = False) -> int:
                 kinds.append(("committee_sector", f"{t['sector']} trade by a member whose committee oversees it"))
             if "late_filing" in rules and (t["filing_lag_days"] or 0) > (rules["late_filing"]["threshold"] or 45):
                 kinds.append(("late_filing", f"Filed {t['filing_lag_days'] - 45} days late"))
-            bullish = t["type"] == "buy" and t.get("option_kind") != "put" and t["ticker"]
+            # A buy filed long after the trade is too old to act on, so it can't set off the buy-signal alerts below
+            # (top trader, cluster, Floor Score). The follow, watch, size and late-filing alerts above still apply.
+            fresh = not (t["trade_date"] and t["disclosure_date"] and (t["disclosure_date"] - t["trade_date"]).days > MAX_LAG_DAYS)
+            bullish = t["type"] == "buy" and t.get("option_kind") != "put" and t["ticker"] and fresh
             if "top_trader" in rules and bullish and t["member_id"] in top:
                 kinds.append(("top_trader", "Buy by a top trader (top 20% by 90-day record when copied, est.)"))
             if "cluster" in rules and bullish and t["trade_date"] and t["ticker"] not in clustered:

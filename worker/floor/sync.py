@@ -397,6 +397,9 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
             c.commit()
         else:
             d = legislators.Directory(data["legislators-current.json"], data["legislators-historical.json"])
+        # Fold filers kept unmatched (a title in the name, say) into their member record once the name fits.
+        stats["members_merged"] = legislators.reconcile_unmatched(c, d)
+        c.commit()
         if _daily(c, "securities_at"):
             try:
                 prices.refresh_securities(c, PoliteSession(min_interval=1))

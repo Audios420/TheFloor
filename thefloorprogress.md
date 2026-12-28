@@ -278,6 +278,12 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     and deleting paper portfolios. The Trades screen gained a CSV download of the current list. `/classic` redirects to
     Today. Left out: the Unusual buys list (`/api/signals/unusual` still answers), the leaderboard's "returns from trade
     date" option and the splash animation. GSAP and Chart.js were only used there and are gone; no table or data changed.
+35. **Late filings and unmatched members** (2026-12-28, branch `claude/data-fixes`). A buy filed more than 90 days
+    after the trade (twice the STOCK Act's 45) gets no Floor Score and sets off no top-trader, cluster or Floor Score
+    alert; it still shows everywhere as a late filing and still triggers the late-filing alert. "Cluster" now needs the
+    trade within 30 days of the cluster's own buys, not just the same ticker. Each sync also folds filers kept unmatched
+    (no bioguide) into their member record when the name fits without titles ("Lucia Kay Ms McBath" is Lucy McBath),
+    moving trades, filings, follows and the rest; `/api/status` reports how many filers are still unmatched.
 
 ## Server status (2026-12-27)
 
