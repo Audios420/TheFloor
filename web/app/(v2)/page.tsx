@@ -1,0 +1,83 @@
+"use client";
+import Link from "next/link";
+import Chamber, { GOLD_AT, type Seat } from "@/components/v2/Chamber";
+import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
+import ClusterCard, { type Cluster } from "@/components/v2/ClusterCard";
+import { useCountUp, useData } from "@/components/v2/data";
+import { ErrorLine, Footer, Section, Skeleton } from "@/components/v2/ui";
+import { shortMoney } from "@/lib/format";
+
+interface Today {
+  chamber: Seat[];
+  stats: { trades: number; members: number; new_clusters: number };
+  worth: V2Trade[];
+  clusters: Cluster[];
+  tape: { id: number; ticker: string; type: string; amount_low: number | null; amount_high: number | null; option_kind: string | null }[];
+}
+
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function Stat({ n, label }: { n: number | undefined; label: string }) {
+  const v = useCountUp(n);
+  return <div><b>{n === undefined ? "–" : v}</b><small>{label}</small></div>;
+}
+
+export default function TodayPage() {
+  const { data, error } = useData<Today>("/api/v2/today");
+  const { data: status } = useData<{ issues?: string[] }>("/api/status");
+  const now = new Date();
+  const tape = data?.tape || [];
+  return (
+    <>
+      <header className="v-head">
+        <p className="v-eyebrow">{DAYS[now.getDay()]}, {MONTHS[now.getMonth()]} {now.getDate()} · The Floor</p>
+        <h1 className="v-title">This week on the <em>floor</em></h1>
+      </header>
+      {!!status?.issues?.length && (
+        <div className="v-health" role="status"><b>Data health</b>{status.issues.map((t) => <div key={t}>{t}</div>)}</div>
+      )}
+      <ErrorLine text={error} />
+      <div className="v-hero">
+        {data ? <Chamber seats={data.chamber} /> : <div className="v-skel" style={{ height: 190, margin: "0 16px" }} />}
+        <div className="v-legend">
+          <span><i style={{ background: "var(--dem)" }} />Traded this week</span>
+          <span><i style={{ background: "var(--gold)" }} />Floor Score {GOLD_AT}+</span>
+          <span><i style={{ background: "var(--sec)", opacity: 0.4 }} />No trades</span>
+        </div>
+        <div className="v-stats">
+          <Stat n={data?.stats.trades} label="trades disclosed" />
+          <Stat n={data?.stats.members} label="members trading" />
+          <Stat n={data?.stats.new_clusters} label="new cluster buys" />
+        </div>
+      </div>
+      {tape.length > 0 && (
+        <div className="v-tape" aria-label="Latest disclosed trades">
+          <div className="v-tape__track">
+            {[...tape, ...tape].map((t, i) => (
+              <Link key={i} href={`/s/${t.ticker}`} aria-hidden={i >= tape.length ? true : undefined} tabIndex={i >= tape.length ? -1 : undefined}>
+                <b>{t.ticker}</b>
+                <span className={t.type === "buy" ? "up" : t.type === "sell" ? "down" : "v-muted"}>
+                  {t.type === "buy" ? "▲ BUY" : t.type === "sell" ? "▼ SELL" : "◆ SWAP"}{t.option_kind ? " OPT" : ""} {shortMoney(t.amount_low)}–{shortMoney(t.amount_high)}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+      <Section title="Worth a look" action="All trades ›" href="/trades?sort=score">
+        <div className="v-stack">
+          {!data ? <Skeleton n={3} /> : data.worth.length ? data.worth.map((t) => <TradeCard key={t.id} t={t} />)
+            : <p className="v-empty">No scored buys were disclosed in the last three weeks.</p>}
+        </div>
+      </Section>
+      <Section title="Cluster buys" action="Stocks ›" href="/stocks">
+        <div className="v-stack">
+          {!data ? <Skeleton n={1} h={130} /> : data.clusters.length ? data.clusters.map((c) => <ClusterCard key={c.ticker} c={c} />)
+            : <p className="v-empty">No stock has 3 or more members buying it right now.</p>}
+        </div>
+      </Section>
+      <Footer note="Floor Score (beta) rates buys from 0 to 100 using cluster buying, the member's record when copied, size, first buys and committee sectors. The weights are a first guess." />
+    </>
+  );
+}

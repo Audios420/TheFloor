@@ -1,6 +1,6 @@
 # The Floor — progress
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-28_
 
 Floor Report is a private, self-hosted tracker for stock trades disclosed by U.S. Senators and House members (STOCK Act).
 It's for personal use and costs $0: no paid APIs. The spec is `PROMPT.md`, and the approved design is `design/index.html`.
@@ -197,6 +197,31 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
       twice. Each sync removes House rows repeating another filing's row by the same member (type, owner, trade date,
       amount low, ticker or asset), keeping e-filed over OCR, then the earliest filing; rows without a trade date are left
       alone. New House filings are also checked on insert. The count is in each sync's stats (`house_duplicates_removed`).
+
+29. **TheFloor v2, "The Chamber after dark"** (2026-12-28, branch `claude/thefloor-v2`). New screens on the same engine,
+    database and API, now the main app at `/`; the old screens moved to `/classic` (alert rules, users and password are still
+    managed there).
+    - Routes with real addresses: `/` Today, `/trades`, `/members`, `/m/<slug>`, `/stocks`, `/s/<ticker>`, `/you`
+      (`app/(v2)/`, components in `components/v2/`, styles in `app/(v2)/v2.css`, scoped under `.v2`).
+    - Today: the Chamber (every member in office as a seat, Senate inside, House around; seats light up for trades
+      disclosed in the last 7 days, gold for a Floor Score of 70+; tap a seat), weekly counts, a ticker tape,
+      "Worth a look" (top 3 scored buys from the last 21 days) and cluster buys. One request: `/api/v2/today`.
+    - Floor Score (beta), `web/lib/v2/score.ts`: 0-99 per bullish buy from cluster, top trader, unusual reasons,
+      committee sector and filing speed, minus 12 if the stock is already up 15%+ since disclosure. Weights are a first
+      guess until a backtest sets them. Computed in the web app for now; moving it into the worker is a later step.
+    - `/api/v2/trades` is the Feed with scores, plus a `score` sort (buys disclosed in the last 60 days).
+    - `/api/v2/chamber`: members in office with this week's trade count and best score.
+    - Fonts (Instrument Serif, Inter, JetBrains Mono) come from `next/font` and are served by the app.
+    - mockup.css locks page scrolling on html/body for the classic screens; v2.css lifts that on v2 pages (`html:has(.v2)`).
+    - Checked: typecheck and production build, and every screen run locally against a preview database with fictional
+      sample data (no real data was available after the server was taken down).
+
+## Server status (2026-12-27)
+
+The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups
+are gone unless a copy was kept. A new server starts empty: `worker cron` runs the full backfill from `BACKFILL_FROM`
+on first start (about 30 minutes, then OCR of scanned filings over the next syncs). The auto-deploy timer and the shared
+edge proxy described below need setting up again on the new host.
 
 ## Pending: scanned-filing backlog (running through the regular syncs)
 

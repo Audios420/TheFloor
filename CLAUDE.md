@@ -31,4 +31,6 @@ cd worker && pip install -r requirements.txt && pytest -q -m "not slow"   # pars
 - Every return or portfolio figure is labeled "estimates from disclosed ranges". Footer on every page:
   "Data from public STOCK Act disclosures. Not investment advice."
 - Trades read by OCR have `source = 'ocr'` and show a "Scanned" tag; keep that visible wherever trades are listed.
-- Design: Apple-style dark UI (true black, #1C1C1E/#2C2C2E surfaces), GSAP motion, respect prefers-reduced-motion, 44px tap targets.
+- Design (v2, `app/(v2)`): "The Chamber after dark": navy #070A12, marble text #EDEAE2, gold #D4A64A for the Floor Score and signals,
+  Instrument Serif for titles and figures, Inter for text, JetBrains Mono for tickers. CSS motion only, respect prefers-reduced-motion, 44px tap targets.
+  The classic screens at `/classic` keep the old Apple-style look (GSAP).
