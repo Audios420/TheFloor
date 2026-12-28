@@ -329,6 +329,16 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     is offered as "Company site", never "Listen". `calls.RULES_VERSION` (2) drops the stored earnings calls once and
     marks their filings unread, so the next sync reads them again (annual meetings stay).
 
+40. **McBath matched, SEC data for the most-traded stocks first** (2026-12-28, branch `claude/mcbath-finances-order`).
+    The directory has her as "Lucy McBath" (first name Lucy, no nickname) and her filings say "Lucia Kay Ms McBath", so
+    PR 29's prefix rule never matched. `legislators.FORMAL_NAMES` ties lucy to lucia, still only with the same last name,
+    chamber and state and only when one person fits; the worker's start-up reconcile then merges her 3,000 trades.
+    Finances (`financials.TODO_SQL`) went alphabetically, 150 a sync, so MSFT and JPM were still empty; they now go
+    never-read first, then most-traded. The insiders step, which also notes earnings dates and call filings, started
+    each sync again from the same tickers and spent its budget there, so FDX had no earnings dates; `sec_reads` now
+    records when each company's filing list was read, skips it for 20 hours, and goes never-read, then most-traded first.
+    Calls read the most-traded companies' filings first.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

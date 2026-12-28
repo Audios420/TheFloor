@@ -63,3 +63,37 @@ def test_reconcile_leaves_real_unknowns_alone(db):
     cand = legislators.upsert_unmatched(c, "Jane Candidate", "Jane", "Candidate", "House", "GA", 3)
     assert reconcile_unmatched(c, DIR) == 0
     assert c.execute("SELECT 1 FROM members WHERE id = %s", (cand,)).fetchone()
+
+
+# The directory's real record (congress-legislators): first name Lucy, no nickname, official name "Lucy McBath".
+# Her House filings say "Lucia Kay Ms McBath", which no prefix rule ties to Lucy.
+REAL = Directory([person("M001208", "Lucy", "McBath", "GA", district="6", official="Lucy McBath"),
+                  person("C000001", "Ann", "Carter", "GA", district="1")], [])
+
+
+def test_lucia_is_lucy_mcbath_with_the_stored_names():
+    assert match_unmatched(REAL, "House", "Lucia Kay Ms McBath", "Lucia Kay Ms", "McBath", "GA").bioguide == "M001208"
+    # The House match on her filings: the seat on the filing date, then the loose fallback when the district lags.
+    assert REAL.match_house("Ms McBath", "Lucia Kay Ms", "GA", 6, date(2026, 12, 22)).bioguide == "M001208"
+    assert REAL.match_house("McBath", "Lucia Kay", "GA", 7, date(2026, 12, 22)).bioguide == "M001208"
+
+
+def test_the_lucia_rule_does_not_merge_anyone_else():
+    # A relative or another person with her last name and a different first name stays separate.
+    assert match_unmatched(REAL, "House", "Lucia Kay Ms McBath", "Lucia Kay Ms", "McBath", "TX") is None
+    assert match_unmatched(REAL, "House", "Leon McBath", "Leon", "McBath", "GA") is None
+    assert match_unmatched(REAL, "House", "Lucia Carter", "Lucia", "Carter", "GA") is None
+    assert REAL.match_house("McBath", "Leon", "GA", 7, date(2026, 12, 22)) is None
+    # Two McBaths who could both be "Lucy" or "Lucia": no match at all.
+    two = Directory([person("M001208", "Lucy", "McBath", "GA", official="Lucy McBath"),
+                     person("M999999", "Lucia", "McBath", "GA", district="7", official="Lucia McBath")], [])
+    assert match_unmatched(two, "House", "Lucia Kay Ms McBath", "Lucia Kay Ms", "McBath", "GA") is None
+
+
+def test_reconcile_heals_the_stored_record_against_the_real_directory(db):
+    c = db.c
+    bad = legislators.upsert_unmatched(c, "Lucia Kay Ms McBath", "Lucia Kay Ms", "McBath", "House", "GA", 6)
+    t = db.trade(bad, "MSFT", traded=date(2026, 11, 1), disclosed=date(2026, 12, 22))
+    assert reconcile_unmatched(c, REAL) == 1
+    m = c.execute("SELECT m.full_name, m.party, m.bioguide FROM trades t JOIN members m ON m.id = t.member_id WHERE t.id = %s", (t,)).fetchone()
+    assert (m["full_name"], m["party"], m["bioguide"]) == ("Lucy McBath", "D", "M001208")

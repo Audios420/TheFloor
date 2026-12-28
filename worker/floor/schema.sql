@@ -371,6 +371,13 @@ CREATE TABLE IF NOT EXISTS contract_awards (
   PRIMARY KEY (ticker, q_start)
 );
 -- SEC 8-K item 2.02 (results of operations) dates (floor/earnings.py, read with the Form 4 step): flag before_earnings.
+-- When each company's SEC filing list was last read (floor/insiders.py), so a sync carries on where the last one
+-- stopped instead of reading the same companies again.
+CREATE TABLE IF NOT EXISTS sec_reads (
+  ticker   TEXT PRIMARY KEY,
+  read_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS earnings_dates (
   ticker     TEXT NOT NULL,
   d          DATE NOT NULL,

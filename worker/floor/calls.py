@@ -335,7 +335,11 @@ def sync(c, s: PoliteSession, since: date, budget: int = 300) -> dict:
         out["cleared_for_reread"] = cleared
         c.commit()
     used = 0
-    todo = c.execute("""SELECT * FROM event_filings WHERE parsed_at IS NULL AND tries < %s ORDER BY filed DESC LIMIT %s""",
+    todo = c.execute("""SELECT e.* FROM event_filings e
+                        LEFT JOIN (SELECT ticker, count(*) AS n FROM trades WHERE trade_date >= current_date - 730 GROUP BY ticker) p
+                          ON p.ticker = e.ticker
+                        WHERE e.parsed_at IS NULL AND e.tries < %s
+                        ORDER BY coalesce(p.n, 0) DESC, e.filed DESC LIMIT %s""",
                      (MAX_TRIES, budget)).fetchall()
     for f in todo:
         if used >= budget:
