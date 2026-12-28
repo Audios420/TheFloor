@@ -544,3 +544,6 @@ CREATE TABLE IF NOT EXISTS paper_events (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (account_id, ticker, kind, d)
 );
+-- Amended reports (floor/amendments.py): a row an amended report corrected replaces the original's row, keeps the
+-- original's disclosure date, and records here the date the amendment was filed.
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS amended_on DATE;

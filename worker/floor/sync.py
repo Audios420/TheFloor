@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
-from . import (alerts, analytics, calls, context, contracts, donors, financials, hearings, house, insiders, legislators, lobbying, ocr, options, paper,
+from . import (alerts, amendments, analytics, bonds, calls, context, contracts, donors, financials, hearings, house, insiders, legislators, lobbying, ocr, options, paper,
                prices, returns,
                senate, signals, sources, track)
 from .db import conn, connect, dsn, kv_get, kv_set
@@ -356,6 +356,7 @@ def scanned_filings(c, progress, stats: dict) -> dict:
 def refresh_after_scans(c, stats: dict) -> None:
     """Prices for new tickers, then returns, stats, unusual flags and option details, for trades that scans added."""
     try:
+        stats["amended_rows"] = stats.get("amended_rows", 0) + amendments.apply(c)
         stats["house_duplicates_removed"] = stats.get("house_duplicates_removed", 0) + remove_house_duplicates(c)
         c.commit()
         missing = [r["ticker"] for r in c.execute("""SELECT DISTINCT t.ticker FROM trades t WHERE t.ticker IS NOT NULL
@@ -585,6 +586,13 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
             except Exception as e:
                 c.rollback()
                 log.warning("Sector data refresh failed (will retry next sync): %s", e)
+        # Once: details lines glued onto Senate asset names are split off before new filings are compared with them.
+        try:
+            stats["bond_names_fixed"] = bonds.fix_names(c)
+            c.commit()
+        except Exception as e:
+            c.rollback()
+            log.warning("Asset name fix failed (will retry next sync): %s", e)
         for name, fn, sess in (("House", sync_house, PoliteSession(min_interval=0.5)),
                                ("Senate", sync_senate, PoliteSession(min_interval=1.5))):
             progress(f"{name} filings")
@@ -604,6 +612,9 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
                 sources.record(c, name, e)
                 log.error("%s sync failed: %s\n%s", name, e, traceback.format_exc())
             c.commit()
+        # Amended reports replace the rows they corrected (before House duplicates are removed, which rewrites how many
+        # rows a House report had).
+        stats["amended_rows"] = amendments.apply(c)
         stats["house_duplicates_removed"] = remove_house_duplicates(c)
         c.commit()
         # The outside sites are read in threads from here on, alongside prices and stats; each has its own connection

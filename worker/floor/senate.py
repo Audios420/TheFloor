@@ -140,11 +140,66 @@ def _txt(el) -> str:
     return re.sub(r"\s+", " ", el.get_text(" ", strip=True)).strip() if el else ""
 
 
+# Labels of the details line under an asset's name on an eFD page (bonds, options, private companies, crypto). The
+# uploaded Senate trades file glues that line onto the name ("...Revenue BondRate/Coupon:5.0%Matures:2035-07-01").
+DETAIL_LABELS = ("Rate/Coupon", "Matures", "Option Type", "Strike price", "Expires", "Exchange/Platform", "Company",
+                 "Description")
+# Plain words that a real name could hold before a colon: they start the details only when glued to the name.
+_PLAIN_LABELS = {"Company", "Description"}
+_LABEL_RE = re.compile(r"(" + "|".join(re.escape(x) for x in DETAIL_LABELS) + r")\s*:")
+DETAIL_SEP = " · "
+
+
+def _ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def _pairs(text: str, hits: list) -> list[str]:
+    out = []
+    for i, m in enumerate(hits):
+        end = hits[i + 1].start() if i + 1 < len(hits) else len(text)
+        value = _ws(text[m.end():end]).strip(" ·").strip()
+        if value:
+            out.append(f"{m.group(1)}: {value}")
+    return out
+
+
+def split_details(asset: str) -> tuple[str, str]:
+    """(name, details) from an asset name with the details line glued on; details is "" when there's none.
+    "X Revenue BondRate/Coupon:5.0%Matures:2035-07-01" -> ("X Revenue Bond", "Rate/Coupon: 5.0% · Matures: 2035-07-01").
+    A name is left whole when nothing comes before the first label, or when that label is a plain word (Company,
+    Description) that isn't glued to the word before it."""
+    asset = _ws(asset)
+    hits = list(_LABEL_RE.finditer(asset))
+    if not hits:
+        return asset, ""
+    first = hits[0]
+    name = asset[:first.start()].strip()
+    if not name or (first.group(1) in _PLAIN_LABELS and asset[first.start() - 1].isspace()):
+        return asset, ""
+    return name, DETAIL_SEP.join(_pairs(asset, hits))
+
+
+def format_details(text: str) -> str:
+    """A details line in one form: "Rate/Coupon: 5.0% Matures: 2043-01-01" -> "Rate/Coupon: 5.0% · Matures: 2043-01-01".
+    Text before the first label is kept in front; text with no labels comes back as it was (spaces tidied)."""
+    text = _ws(text)
+    hits = list(_LABEL_RE.finditer(text))
+    if not hits:
+        return text
+    lead = text[:hits[0].start()].strip(" ·").strip()
+    return DETAIL_SEP.join(([lead] if lead else []) + _pairs(text, hits))
+
+
+def join_description(*parts: str | None) -> str | None:
+    return DETAIL_SEP.join(p for p in (x.strip() if x else "" for x in parts) if p) or None
+
+
 def normalize_row(*, owner: str, asset: str, asset_type: str, ticker: str, type_: str, trade_date: str, amount: str,
                   comment: str = "", extra: str = "") -> dict | None:
     """One PTR transaction from its cells' text, in insert_trades' shape; None if its type can't be read.
     Shared by the eFD page parser below and the uploaded Senate trades file (floor/senate_file.py)."""
-    asset = re.sub(r"\s+", " ", asset or "").strip()
+    asset, details = split_details(asset)
     raw_type = (type_ or "").strip().lower()
     ttype = next((v for k, v in TYPE_MAP.items() if raw_type.startswith(k)), None)
     if ttype is None:
@@ -171,7 +226,7 @@ def normalize_row(*, owner: str, asset: str, asset_type: str, ticker: str, type_
         "trade_date": parse_date(trade_date),
         "amount_low": low,
         "amount_high": high,
-        "description": " ".join(x for x in (extra, comment if comment != "--" else "") if x) or None,
+        "description": join_description(details, format_details(extra), comment if comment != "--" else ""),
     }
 
 

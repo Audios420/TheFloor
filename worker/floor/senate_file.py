@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 
 from psycopg.types.json import Jsonb
 
-from . import context, legislators, senate, sync
+from . import amendments, bonds, context, legislators, senate, sync
 from .db import connect, kv_set
 from .net import PoliteSession
 from .parse_common import parse_date
@@ -98,6 +98,8 @@ def import_upload(c, d: legislators.Directory, upload_id: int) -> dict:
     up = c.execute("SELECT content FROM senate_uploads WHERE id = %s", (upload_id,)).fetchone()
     if not up or not (up["content"] or "").strip():
         raise Plain("The uploaded file is empty or no longer stored; upload it again.")
+    # Stored names in the same form as the file's, so the file's repeats are recognised (a no-op after the first time).
+    bonds.fix_names(c)
     reports, unreadable = parse(up["content"])
     if not reports:
         raise Plain("No row in the file could be read as a Senate trade.")
@@ -125,8 +127,10 @@ def import_upload(c, d: legislators.Directory, upload_id: int) -> dict:
         out["repeats_skipped"] += len(rows) - n
         done.add(r["uid"])
     out["newest_filing"] = max(r["filed"] for r in reports).isoformat()
+    # An amended report's corrected rows replace the original's.
+    out["amended_rows"] = amendments.apply(c)
     c.commit()
-    if out["trades_added"]:
+    if out["trades_added"] or out["amended_rows"]:
         stats = {"errors": 0}
         sync.refresh_after_scans(c, stats)
         try:

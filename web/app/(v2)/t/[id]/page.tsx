@@ -13,7 +13,7 @@ import { day, lagLabel, pct, range } from "@/lib/format";
 
 interface Move { from: string; to: string; pct: number; spy_pct: number | null }
 interface Detail {
-  trade: V2Trade & { description: string | null; asset_type: string | null };
+  trade: V2Trade & { description: string | null; asset_type: string | null; amended_on?: string | null };
   score: { parts: { reason: string; points: number }[]; total: number | null; none?: string };
   moves: { before: Move | null; after: Move | null };
   chart: { stock: { d: string; close: number }[]; spy: { d: string; close: number }[] };
@@ -120,7 +120,7 @@ export default function TradePage() {
           <div className="v-card v-panel">
             <div className="v-panel__head"><h3>The filing</h3></div>
             <p className="v-note" style={{ margin: "0 0 10px" }}>
-              Filed {day(d.filing.filed)} with the {d.filing.chamber === "Senate" ? "Senate" : "House Clerk"}{d.filing.trades > 1 ? `, with ${d.filing.trades} trades in it` : ""}.{t.source === "ocr" ? " Read from a scanned paper filing, so check the original." : ""}
+              Filed {day(d.filing.filed)} with the {d.filing.chamber === "Senate" ? "Senate" : "House Clerk"}{d.filing.trades > 1 ? `, with ${d.filing.trades} trades in it` : ""}.{t.source === "ocr" ? " Read from a scanned paper filing, so check the original." : ""}{t.amended_on ? ` This is an amended report: it corrected this trade, which an earlier report first disclosed on ${day(t.disclosure_date)}.` : ""}
               {t.owner ? ` Owner: ${t.owner}.` : ""}{t.description ? ` Note on the filing: ${t.description}` : ""}
             </p>
             <div className="v-row" style={{ marginTop: 0, flexWrap: "wrap" }}>
