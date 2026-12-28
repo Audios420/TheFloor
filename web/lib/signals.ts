@@ -3,6 +3,7 @@
 import { q } from "./db";
 import { clusterBuys } from "./analysis";
 import { CHG_SQL, TRADE_COLS } from "./sql";
+import type { OwnRow, RecordRow } from "./v2/trackCore";
 
 export const HORIZONS = [30, 90, 180] as const;
 export type Horizon = (typeof HORIZONS)[number];
@@ -15,6 +16,11 @@ export interface TrackRow {
   slug: string; full_name: string; party: "D" | "R" | "I" | null; state: string | null; chamber: "House" | "Senate";
   n: number; hits: number; hit_rate: number | null; mean_excess: number | null; shrunk: number | null;
   latest_buy: string | null; ranked: boolean;
+}
+
+export interface WaitingRow {
+  slug: string; full_name: string; party: "D" | "R" | "I" | null; state: string | null; chamber: "House" | "Senate";
+  waiting: number; next_due: string;
 }
 
 /** Members ranked by shrunk excess return vs SPY at `horizon` days, then (greyed) those with too few buys. */
@@ -30,11 +36,40 @@ export async function trackRecords(horizon: Horizon, limit = 100): Promise<Track
     LIMIT $3`, [horizon, MIN_RANKED, limit]);
 }
 
-/** One member's record at every horizon. */
-export async function memberTrack(memberId: number) {
-  return q<{ horizon: number; n: number; hits: number; mean_excess: number | null; shrunk: number | null }>(`
-    SELECT horizon, n, hits, round(mean_excess::numeric, 2)::float AS mean_excess, round(shrunk::numeric, 2)::float AS shrunk
-    FROM member_track_record WHERE member_id = $1 ORDER BY horizon`, [memberId]);
+/** Right after an update the web app can be up a moment before the worker has added new columns; then use `old`. */
+async function orBefore<T>(now: Promise<T>, old: () => Promise<T>): Promise<T> {
+  try { return await now; } catch (e: any) {
+    if (e?.code === "42P01" || e?.code === "42703") return old();   // no such table, no such column
+    throw e;
+  }
+}
+
+/** Members with no measured buy at `horizon` yet, soonest first result first. The Members page lists them under the ranking. */
+export async function waitingRecords(horizon: Horizon, limit = 100): Promise<WaitingRow[]> {
+  return orBefore(q<WaitingRow>(`
+    SELECT m.slug, m.full_name, m.party, m.state, m.chamber, r.waiting, r.next_due
+    FROM member_track_record r JOIN members m ON m.id = r.member_id
+    WHERE r.horizon = $1 AND r.n = 0 AND r.waiting > 0 AND r.next_due IS NOT NULL
+    ORDER BY r.next_due, r.waiting DESC, m.full_name LIMIT $2`, [horizon, limit]), async () => []);
+}
+
+/** One member's record at every horizon, with what isn't measured and why. */
+export async function memberTrack(memberId: number): Promise<(RecordRow & { shrunk: number | null })[]> {
+  const cols = `horizon, n, hits, round(mean_excess::numeric, 2)::float AS mean_excess, round(shrunk::numeric, 2)::float AS shrunk`;
+  const from = `FROM member_track_record WHERE member_id = $1 ORDER BY horizon`;
+  return orBefore(q(`SELECT ${cols}, waiting, next_due, grade_due, unpriced, too_old ${from}`, [memberId]),
+    () => q(`SELECT ${cols} ${from}`, [memberId]));
+}
+
+/**
+ * How the member's own buys did, from the day they bought. For the member page only: nobody could have copied these
+ * results, so never use them for the grade, the ranking, top traders or the Floor Score.
+ */
+export async function memberOwn(memberId: number): Promise<OwnRow[]> {
+  return orBefore(q<OwnRow>(`
+    SELECT horizon, n, hits, round(mean_excess::numeric, 2)::float AS mean_excess, round(mean_stock::numeric, 2)::float AS mean_stock,
+           round(mean_spy::numeric, 2)::float AS mean_spy, waiting, next_due, unpriced, too_old
+    FROM member_own_record WHERE member_id = $1 ORDER BY horizon`, [memberId]), async () => []);
 }
 
 /** Top 20% of ranked members by shrunk 90-day score. Same rule as TOP_TRADERS_SQL in floor/signals.py. */

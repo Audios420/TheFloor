@@ -248,6 +248,34 @@ CREATE TABLE IF NOT EXISTS member_track_record (
   PRIMARY KEY (member_id, horizon)
 );
 
+-- Why a record is short or empty, and when it fills: buys whose horizon hasn't elapsed, the date the first of them is due
+-- and the date the member reaches the 10 measured buys a grade needs, buys without a usable price, and buys from before
+-- the stored price history.
+ALTER TABLE member_track_record ADD COLUMN IF NOT EXISTS waiting   INT NOT NULL DEFAULT 0;
+ALTER TABLE member_track_record ADD COLUMN IF NOT EXISTS next_due  DATE;   -- NULL when nothing is waiting
+ALTER TABLE member_track_record ADD COLUMN IF NOT EXISTS grade_due DATE;   -- NULL when already reached, or too few waiting
+ALTER TABLE member_track_record ADD COLUMN IF NOT EXISTS unpriced  INT NOT NULL DEFAULT 0;
+ALTER TABLE member_track_record ADD COLUMN IF NOT EXISTS too_old   INT NOT NULL DEFAULT 0;
+
+-- The member's OWN result (floor/track.py): the same buys measured from the TRADE date. This is what the member got, not
+-- what a follower could get, since nobody knew of the trade yet. It must never feed the grade, the top_trader signal or
+-- the Floor Score; it is a separate table, with no shrunk score, so that it can't by accident.
+CREATE TABLE IF NOT EXISTS member_own_record (
+  member_id    INT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  horizon      INT NOT NULL CHECK (horizon IN (30, 90, 180)),
+  n            INT NOT NULL,                -- buys whose horizon has elapsed and have prices
+  hits         INT NOT NULL,                -- of those, how many beat SPY
+  mean_excess  DOUBLE PRECISION,            -- mean_stock - mean_spy, in percentage points
+  mean_stock   DOUBLE PRECISION,            -- mean stock % move over the horizon
+  mean_spy     DOUBLE PRECISION,            -- mean SPY % move over the same spans
+  waiting      INT NOT NULL DEFAULT 0,      -- the next four as in member_track_record
+  next_due     DATE,
+  unpriced     INT NOT NULL DEFAULT 0,
+  too_old      INT NOT NULL DEFAULT 0,
+  computed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (member_id, horizon)
+);
+
 -- Unusual-trade reasons for recent buys (floor/signals.py): size, first_position, direct, fast_filer, top_trader.
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS unusual TEXT[];
 -- Alert rules for signals (in-app): a new cluster buy, a buy by a top trader, a high Floor Score, 2+ members selling a

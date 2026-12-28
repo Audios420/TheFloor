@@ -372,6 +372,17 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     status banner say where Senate trades come from. The scraper and its refusal handling are unchanged; nothing is
     fetched from any other repo. A failed import keeps its file and can be tried again.
 
+44. **No more empty results on member pages** (2026-12-28, branch `claude/member-reasons`). Lucy McBath's page showed "0% of 0"
+    because all 3,013 trades were disclosed on Dec 22, so nothing had been public for 30 days.
+    - `floor/track.py` sorts every stock buy into measured, waiting, too old (before the price history) or without prices, and
+      stores the counts, the date of the first result (`next_due`) and of the 10th (`grade_due`) in `member_track_record`.
+    - `web/lib/v2/trackCore.ts` turns those into a sentence or a date. Never show a dash or "0% of 0" for a missing result.
+      Dates are "from" dates: a result shows after the first sync with a close on or after that day.
+    - New table `member_own_record`: the same buys measured from the trade date, with the S&P 500 over the same days ("From the
+      day they bought"). It's what the member got, so it must never feed the grade, top traders or the Floor Score.
+    - Members list: members with nothing measured yet get their own list with the first date. Under 10 buys shows "4/10".
+    - `STATS_VERSION` 8, so the worker fills the new figures once at start.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups
