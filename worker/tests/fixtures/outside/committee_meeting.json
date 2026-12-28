@@ -1,0 +1,21 @@
+{
+  "committeeMeeting": {
+    "chamber": "House",
+    "committees": [
+      {"name": "House Armed Services Subcommittee on Tactical Air and Land Forces", "systemCode": "hsas25",
+       "url": "https://api.congress.gov/v3/committee/house/hsas25?format=json"}
+    ],
+    "congress": 119,
+    "date": "2026-03-10T14:00:00Z",
+    "eventId": "118001",
+    "meetingStatus": "Scheduled",
+    "title": "The F-35 Program: Sustainment Costs at Lockheed Martin",
+    "type": "Hearing",
+    "updateDate": "2026-03-11T09:00:00Z",
+    "witnesses": [
+      {"name": "Mr. John Smith", "organization": "Government Accountability Office", "position": "Director"},
+      {"name": "Ms. Ann Lee", "organization": "Lockheed Martin Corporation", "position": "Vice President"}
+    ]
+  },
+  "request": {"congress": "119", "chamber": "house", "eventid": "118001", "format": "json"}
+}

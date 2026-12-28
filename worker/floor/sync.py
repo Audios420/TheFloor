@@ -10,7 +10,8 @@ import traceback
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
-from . import alerts, analytics, context, house, legislators, ocr, prices, returns, senate, signals, track
+from . import (alerts, analytics, context, donors, hearings, house, insiders, legislators, ocr, prices, returns,
+               senate, signals, track)
 from .db import connect, kv_get, kv_set
 from .dedupe import remove_house_duplicates
 from .net import PoliteSession
@@ -307,6 +308,28 @@ def ocr_pending(c, limit: int | None = None) -> dict:
     return out
 
 
+def outside_data(c) -> dict:
+    """Hearings, insider purchases and PAC gifts for context flags. Each needs a free key or contact (.env.example) and is
+    skipped without one. Each run fetches only what's new, up to a request budget, so the first fill spreads over syncs."""
+    out = {}
+    since = backfill_from()
+    steps = (
+        ("hearings", hearings.sync, lambda: PoliteSession(min_interval=0.8), "HEARINGS_PER_SYNC", 1500),
+        ("insiders", insiders.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
+         "INSIDERS_PER_SYNC", 3000),
+        ("donors", donors.sync, lambda: PoliteSession(min_interval=4), "FEC_PER_SYNC", 600),
+    )
+    for name, fn, session, env, default in steps:
+        try:
+            out[name] = fn(c, session(), since, budget=int(os.environ.get(env, default) or 0))
+            c.commit()
+        except Exception as e:
+            c.rollback()
+            out[name] = {"error": str(e)[:300]}
+            log.warning("Outside data step %s failed (will retry next sync): %s", name, e)
+    return out
+
+
 def run(kind: str = "sync", skip_prices: bool = False) -> dict:
     c = connect()
     got = c.execute("SELECT pg_try_advisory_lock(777) AS ok").fetchone()["ok"]
@@ -371,6 +394,7 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
         log.info("Track records for %d members", track.compute_track_records(c))
         log.info("Unusual-trade flags: %d rows changed", signals.compute_unusual(c))
         c.commit()
+        stats["outside_data"] = outside_data(c)
         stats["context_flags"] = context.compute_all(c)
         c.commit()
         stats["notifications"] = alerts.generate(c, quiet=first_run or kind == "backfill")
