@@ -350,6 +350,17 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     waits 0.55 s with `LDA_API_KEY` (120 a minute) instead of 4.5 s. Every sync stores seconds per step in
     `stats.timings`; the You page shows the last sync's time and longest steps, and what the scan reader is doing.
 
+42. **Settings page and Update now** (2026-12-28, branch `claude/settings-page`). The You screen was cluttered, so alert
+    rules (two groups: Trades, Timing flags), delivery, Data and updates (Sync now, step times, scan reader, site
+    version; owner only) and the account (password, users, sign out) moved to `/settings`, opened from a gear on You.
+    You keeps alerts (8, then Show more), paper trading, following and watching. Site version compares the running
+    version (`GIT_SHA`, else kv `deploy`) with the newest commit on main from GitHub's public API (one request at most
+    every 5 minutes, no key; GitHub unreachable reads as "can't tell", never as up to date). Update now only inserts a
+    row in `deploy_requests` (`/api/deploy`, owner only, same-site posts only); `deploy/autodeploy.sh`, now on a
+    1-minute timer, picks it up, checks GitHub at once, waits for a running sync unless Update anyway was pressed,
+    builds, and writes status and a plain note back (checking, waiting_sync, building, done, up_to_date, failed). The
+    page keeps polling through the restart. Without a request the script still looks at GitHub every 20 minutes.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

@@ -1,5 +1,5 @@
 "use client";
-// Sync now (You screen, owner only). Asks the worker for a sync and follows its progress. The worker checks for
+// Sync now (Settings > Data, owner only). Asks the worker for a sync and follows its progress. The worker checks for
 // requests every minute, and a sync that's already running is shown instead of starting another.
 import { useCallback, useEffect, useState } from "react";
 import { scansLine, timingLine, type Scans } from "@/lib/v2/syncCore";

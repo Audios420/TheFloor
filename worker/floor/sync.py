@@ -593,7 +593,7 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
                     fn(c, d, sess, stats)
                 sources.record(c, name)
             except senate.Refused as e:
-                # The site refuses this server: one request a sync, no retries, and the You screen says so.
+                # The site refuses this server: one request a sync, no retries, and Settings > Data says so.
                 c.rollback()
                 stats[f"{name.lower()}_refused"] = True
                 sources.record(c, name, e, refused=True)

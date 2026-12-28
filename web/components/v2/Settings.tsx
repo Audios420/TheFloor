@@ -1,5 +1,5 @@
 "use client";
-// Account settings on the You screen: password, users (owner only), alert delivery, and starting a paper portfolio.
+// Account settings on the Settings screen: password, users (owner only), alert delivery, and starting a paper portfolio.
 // These were in the classic screens before; they use the same API routes.
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";

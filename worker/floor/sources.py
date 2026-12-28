@@ -1,4 +1,4 @@
-"""How each disclosure source fared on the last sync, for the You screen and the missing-data notes (kv 'sources').
+"""How each disclosure source fared on the last sync, for Settings > Data and the missing-data notes (kv 'sources').
 
 One entry per source: {"ok": true, "at": ...} after a good read, or {"ok": false, "at", "since", "refused", "error"}
 after a failure. `since` is when the failures began, so the page can say how long a source has been down."""
