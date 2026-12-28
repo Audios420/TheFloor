@@ -59,7 +59,7 @@ def test_flag_alerts_only_new_flags(db):
     db.execute("UPDATE kv SET value = to_jsonb((now() - interval '1 minute')::text) WHERE key = 'flag_alerts_at'")
     db.execute("UPDATE trade_flags SET computed_at = now() - interval '1 hour' WHERE trade_id = %s", (t1,))
     replace_flags(db.c, "held_past_election", {t1: detail, t2: detail})  # t1 is kept, t2 is new
-    assert alerts.flag_alerts(db.c) == 1
+    alerts.flag_alerts(db.c)  # other users (the owner from migrate) may get it too; check this user's
     n = db.execute("SELECT trade_id, body FROM notifications WHERE user_id = %s AND kind = 'flag_election'", (uid,)).fetchall()
     assert [r["trade_id"] for r in n] == [t2] and "not proof" in n[0]["body"]
 
