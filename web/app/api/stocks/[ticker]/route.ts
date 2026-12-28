@@ -9,7 +9,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tic
   const [sec, prices, trades, watch] = await Promise.all([
     one(`SELECT name, sector, industry FROM securities WHERE ticker = $1`, [ticker]),
     q(`SELECT d, close FROM prices WHERE ticker = $1 AND d >= current_date - 92 ORDER BY d`, [ticker]),
-    q(`SELECT t.id, t.type, t.amount_low, t.amount_high, t.trade_date, t.disclosure_date, t.owner, t.asset, t.option_kind,
+    q(`SELECT t.id, t.type, t.amount_low, t.amount_high, t.trade_date, t.disclosure_date, t.owner, t.asset, t.option_kind, t.option_strike, t.option_expiry,
               m.slug, m.full_name, m.party, m.state, m.chamber
        FROM trades t JOIN members m ON m.id = t.member_id
        WHERE t.ticker = $1 AND t.trade_date >= current_date - 365

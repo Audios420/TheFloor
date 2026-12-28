@@ -10,7 +10,7 @@ import traceback
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
-from . import (alerts, analytics, context, donors, hearings, house, insiders, legislators, ocr, prices, returns,
+from . import (alerts, analytics, context, donors, hearings, house, insiders, legislators, ocr, options, prices, returns,
                senate, signals, track)
 from .db import connect, kv_get, kv_set
 from .dedupe import remove_house_duplicates
@@ -394,10 +394,12 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
         log.info("Track records for %d members", track.compute_track_records(c))
         log.info("Unusual-trade flags: %d rows changed", signals.compute_unusual(c))
         c.commit()
+        stats["option_details"] = options.refresh(c)
         stats["outside_data"] = outside_data(c)
         stats["context_flags"] = context.compute_all(c)
         c.commit()
         stats["notifications"] = alerts.generate(c, quiet=first_run or kind == "backfill")
+        stats["flag_notifications"] = alerts.flag_alerts(c, quiet=first_run or kind == "backfill")
         c.commit()
         alerts.email_digest(c)
         c.commit()

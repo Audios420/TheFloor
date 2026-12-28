@@ -246,6 +246,20 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - Written against the documented API shapes and tested with fixtures; the cloud session that wrote it couldn't reach
       the live APIs, so check the worker log after the first sync with keys.
 
+32. **Option details, more alerts and sector money flow** (2026-12-28, branch `claude/flow-options-alerts`). Data TheFloor
+    already has.
+    - Option details (`floor/options.py`): strike and expiry read from filing text into `trades.option_strike` and
+      `option_expiry`. Trade cards read "Call option · $120 strike · expires Feb 21" and mark options expiring within 60
+      days of the trade as "Short-dated". Stock pages get "Options by Congress, 12 months".
+    - Alert rules: `high_score` (Floor Score at or above a level, default 70; `floor/score.py` mirrors
+      `web/lib/v2/score.ts`, keep them in step), `watch_exit` (2+ members sell a watched stock within 30 days), and
+      `flag_election`, `flag_hearing`, `flag_insider` for new context flags on trades disclosed in the last 14 days.
+      Context flags now keep `computed_at` from when they were first found (`floor/flagstore.py`), so a flag alerts once.
+      Every user gets each rule's default on migrate. Rules can be switched on the v2 You screen.
+    - Money flow on Today (`/api/v2/flow`): net estimated stock buying minus selling by sector over 30 or 90 days, beside
+      the sector's average stock move. Context, not a signal.
+    - `STATS_VERSION` 7.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

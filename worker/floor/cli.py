@@ -18,7 +18,7 @@ import sys
 from . import db
 
 # Bump when member_stats gains columns, so the worker recomputes them once at start instead of waiting for a sync.
-STATS_VERSION = 6
+STATS_VERSION = 7
 
 
 def main(argv: list[str]) -> None:
@@ -41,6 +41,8 @@ def main(argv: list[str]) -> None:
             print(compute_track_records(c), "track records")
             from .signals import compute_unusual
             print(compute_unusual(c), "unusual-trade flags changed")
+            from .options import refresh
+            print(refresh(c), "option details changed")
             from .context import compute_all
             print(compute_all(c), "context flags")
     elif cmd == "ocr":
@@ -78,6 +80,8 @@ def main(argv: list[str]) -> None:
                 logging.info("Startup refresh: %d track records", compute_track_records(c))
                 from .signals import compute_unusual
                 logging.info("Startup refresh: %d unusual-trade flags", compute_unusual(c))
+                from .options import refresh as options_refresh
+                logging.info("Startup refresh: %d option details", options_refresh(c))
                 from .context import compute_all
                 logging.info("Startup refresh: context flags %s", compute_all(c))
                 db.kv_set(c, "stats_version", STATS_VERSION)

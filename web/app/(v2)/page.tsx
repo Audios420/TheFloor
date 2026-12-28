@@ -3,6 +3,7 @@ import Link from "next/link";
 import Chamber, { GOLD_AT, type Seat } from "@/components/v2/Chamber";
 import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
 import ClusterCard, { type Cluster } from "@/components/v2/ClusterCard";
+import MoneyFlow from "@/components/v2/MoneyFlow";
 import { useCountUp, useData } from "@/components/v2/data";
 import { ErrorLine, Footer, Section, Skeleton } from "@/components/v2/ui";
 import { shortMoney } from "@/lib/format";
@@ -76,6 +77,9 @@ export default function TodayPage() {
           {!data ? <Skeleton n={1} h={130} /> : data.clusters.length ? data.clusters.map((c) => <ClusterCard key={c.ticker} c={c} />)
             : <p className="v-empty">No stock has 3 or more members buying it right now.</p>}
         </div>
+      </Section>
+      <Section title="Money flow">
+        <MoneyFlow />
       </Section>
       <Footer note="Floor Score (beta) rates buys from 0 to 100 using cluster buying, the member's record when copied, size, first buys and committee sectors. The weights are a first guess." />
     </>
