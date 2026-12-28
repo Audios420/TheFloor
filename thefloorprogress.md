@@ -260,6 +260,19 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
       the sector's average stock move. Context, not a signal.
     - `STATS_VERSION` 7.
 
+33. **Lobbying, federal contracts and earnings timing** (2026-12-28, branch `claude/lobbying-contracts-earnings`, built
+    on item 32). Three more context flags from free public data:
+    - `lobby_rise` (`floor/lobbying.py`, lda.gov, no key; optional `LDA_API_KEY`): the company's lobbying spend in the
+      trade's quarter is 1.5x its prior four-quarter average and at least $100K. Clients matched by name. Stock pages
+      show spend by quarter and the issues named.
+    - `contract_rise` (`floor/contracts.py`, USAspending, no key): after a buy, the company's contract awards in the next
+      two quarters are 1.5x the two quarters up to the trade and at least $50M more. Recipients matched by name. Stock
+      pages show awards by quarter.
+    - `before_earnings` (`floor/earnings.py`): a trade of $15K or more within 7 days before an 8-K item 2.02 (results) filing. Dates come
+      from the SEC submissions files the Form 4 step already reads, so it needs `SEC_USER_AGENT` and no extra requests.
+    - Not built: yearly holdings (annual reports are complex and often scanned; needs real filings to build against),
+      notices of intent to sell (not law), push alerts and a daily digest (needs push keys on the server).
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

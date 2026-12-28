@@ -7,8 +7,9 @@ trades.unusual). Each flag should be backtested against past trades before it is
   when at the member's usual filing pace (or the 45-day legal deadline) it would have been public before the vote.
   It shows timing, not intent: filing late is common and the law allows up to 45 days.
 
-Flags from outside data live with their sources: before_hearing (floor/hearings.py), insider_buy (floor/insiders.py)
-and donor (floor/donors.py).
+Flags from outside data live with their sources: before_hearing (floor/hearings.py), insider_buy (floor/insiders.py),
+donor (floor/donors.py), before_earnings (floor/earnings.py), lobby_rise (floor/lobbying.py) and contract_rise
+(floor/contracts.py).
 """
 from __future__ import annotations
 
@@ -86,6 +87,8 @@ def compute_election_flags(c, today: date | None = None) -> int:
 
 def compute_all(c) -> dict:
     """Rebuild every context flag from stored data (outside data is fetched by sync.outside_data). Counts per kind."""
-    from . import donors, hearings, insiders
+    from . import contracts, donors, earnings, hearings, insiders, lobbying
     return {"held_past_election": compute_election_flags(c), "before_hearing": hearings.compute_flags(c),
-            "insider_buy": insiders.compute_flags(c), "donor": donors.compute_flags(c)}
+            "insider_buy": insiders.compute_flags(c), "donor": donors.compute_flags(c),
+            "before_earnings": earnings.compute_flags(c), "lobby_rise": lobbying.compute_flags(c),
+            "contract_rise": contracts.compute_flags(c)}

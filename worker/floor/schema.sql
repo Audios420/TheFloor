@@ -263,7 +263,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS session_gen INT NOT NULL DEFAULT 0;
 -- member's own election. Kept apart from trades.unusual so they never feed the Floor Score until they are backtested.
 CREATE TABLE IF NOT EXISTS trade_flags (
   trade_id     BIGINT NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
-  kind         TEXT NOT NULL,              -- held_past_election / before_hearing / insider_buy / donor
+  kind         TEXT NOT NULL,              -- held_past_election / before_hearing / insider_buy / donor /
+                                           -- before_earnings / lobby_rise / contract_rise
   detail       JSONB NOT NULL DEFAULT '{}'::jsonb,
   computed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (trade_id, kind)
@@ -349,3 +350,30 @@ CREATE INDEX IF NOT EXISTS pac_gifts_recipient_idx ON pac_gifts (recipient_id);
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS option_strike NUMERIC(12,2);
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS option_expiry DATE;
 -- More alert rules (high_score, watch_exit, flag_*) are in alert_rules_rule_check above.
+
+-- LDA.gov lobbying reports (floor/lobbying.py): spend per company per quarter, flag lobby_rise.
+CREATE TABLE IF NOT EXISTS lobbying (
+  ticker    TEXT NOT NULL,
+  year      INT NOT NULL,
+  quarter   INT NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+  amount    DOUBLE PRECISION NOT NULL,      -- income (outside firms) plus expenses (in-house), as reported
+  filings   INT NOT NULL,
+  issues    TEXT[] NOT NULL DEFAULT '{}',   -- general issue areas named in the reports
+  PRIMARY KEY (ticker, year, quarter)
+);
+-- USAspending contract awards (floor/contracts.py): obligations per company per fiscal quarter, flag contract_rise.
+CREATE TABLE IF NOT EXISTS contract_awards (
+  ticker       TEXT NOT NULL,
+  q_start      DATE NOT NULL,                -- first day of the quarter (calendar date)
+  fiscal_year  INT NOT NULL,
+  fiscal_q     INT NOT NULL,
+  amount       DOUBLE PRECISION NOT NULL,
+  PRIMARY KEY (ticker, q_start)
+);
+-- SEC 8-K item 2.02 (results of operations) dates (floor/earnings.py, read with the Form 4 step): flag before_earnings.
+CREATE TABLE IF NOT EXISTS earnings_dates (
+  ticker     TEXT NOT NULL,
+  d          DATE NOT NULL,
+  accession  TEXT,
+  PRIMARY KEY (ticker, d)
+);
