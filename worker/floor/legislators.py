@@ -167,6 +167,11 @@ def fetch_all(session: PoliteSession) -> dict:
     return out
 
 
+def load_directory(session: PoliteSession) -> "Directory":
+    data = fetch_all(session)
+    return Directory(data["legislators-current.json"], data["legislators-historical.json"])
+
+
 def slugify(name: str) -> str:
     return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", norm(name) or name.lower())).strip("-") or "member"
 
@@ -224,6 +229,33 @@ def match_unmatched(d: Directory, chamber: str, full_name: str, first: str | Non
     return hits[0] if len(hits) == 1 else None
 
 
+def why_unmatched(d: Directory, chamber: str, full_name: str, first: str | None, last: str | None, state: str | None) -> str:
+    """Plain words on why match_unmatched found nobody (for the sync log and `cli reconcile`)."""
+    kind = "sen" if chamber == "Senate" else "rep"
+    words = clean_name(full_name).split()
+    lasts = {x for x in (clean_name(last), words[-1] if words else "") if x}
+    firsts = {x for x in (clean_name(first), words[0] if len(words) > 1 else "") if x}
+    same_last = [p for p in d.people if any(d._last_matches(p, l) for l in lasts)]
+    if not same_last:
+        return f"no one in the directory with the last name {sorted(lasts)}"
+    in_chamber = [p for p in same_last if any(t["type"] == kind for t in p.terms)]
+    if not in_chamber:
+        return f"last name found, but not in the {chamber}"
+    in_state = [p for p in in_chamber if any(t["type"] == kind and (not state or t["state"] == state) for t in p.terms)]
+    if not in_state:
+        return f"last name found in the {chamber}, but not for state {state}"
+    named = [p for p in in_state if not firsts or any(d._first_matches(p, f) for f in firsts)]
+    if not named:
+        return f"first name {sorted(firsts)} doesn't fit " + ", ".join(p.official for p in in_state[:3])
+    return "more than one person fits: " + ", ".join(p.official for p in named[:3])
+
+
+def unmatched_report(c, d: Directory) -> list[dict]:
+    rows = c.execute("""SELECT full_name, first_name, last_name, chamber, state FROM members
+                        WHERE bioguide IS NULL AND chamber IN ('House', 'Senate') ORDER BY full_name""").fetchall()
+    return [{**r, "why": why_unmatched(d, r["chamber"], r["full_name"], r["first_name"], r["last_name"], r["state"])} for r in rows]
+
+
 def _member_refs(c) -> list[tuple[str, str, list[list[str]]]]:
     """Every column that points at members.id, with the unique keys of its table that include that column."""
     out = []
@@ -274,9 +306,11 @@ def reconcile_unmatched(c, d: Directory) -> int:
         moved = merge_members(c, m["id"], dst)
         log.info("Merged unmatched %s filer %r (id %s) into %s (id %s): %s", m["chamber"], m["full_name"], m["id"], p.official, dst, moved)
         merged += 1
-    left = c.execute("SELECT count(*) AS n FROM members WHERE bioguide IS NULL AND chamber IN ('House', 'Senate')").fetchone()["n"]
+    left = unmatched_report(c, d)
     if left:
-        log.info("Filers still not matched to the member directory: %d (candidates and former staff file too)", left)
+        log.info("Filers still not matched to the member directory: %d (candidates and former staff file too)", len(left))
+        for m in left[:50]:
+            log.info("  Not matched: %s (%s, %s): %s", m["full_name"], m["chamber"], m["state"] or "no state", m["why"])
     return merged
 
 

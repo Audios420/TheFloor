@@ -302,6 +302,12 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     the stored price history (it starts Dec 2023) no longer take the first stored close as their entry, which gave every
     old trade in a stock the same "% since trade" (NVDA +204.67%, ZTS -50.73%): an entry must be within a week of the
     date (`analytics.MAX_ENTRY_GAP_DAYS`), in stored returns, portfolio simulations, leaderboard figures and track records.
+38. **Updates no longer cut off syncs** (2026-12-28, branch `claude/sync-survives-deploy`). Syncs 3 to 6 on Dec 28 were all
+    cut off when an update recreated the worker, so the SEC steps at the end (earnings dates, finances, calls) never ran.
+    `deploy/autodeploy.sh` now waits while a sync holds the sync lock (up to `SYNC_WAIT_HOURS`, 3), and the worker starts
+    a cut-off sync again when it restarts (`kind = 'resume'`, never twice in a row, only within 24 hours). The quick SEC
+    steps run first among the outside data. Member matching also runs at worker start, logs why each filer is still
+    unmatched, and `python -m floor.cli reconcile` shows it.
 
 ## Server status (2026-12-27)
 

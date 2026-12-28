@@ -9,6 +9,7 @@
   ocr         OCR every scanned paper filing the current reader hasn't read yet (then refresh stats)
   outside     fetch hearings, insider purchases and PAC gifts (each needs its key), then rebuild context flags
   requests    run a Sync now request from the app if one is waiting (cron, every minute)
+  reconcile   match filers kept unmatched to the member directory now, and list the ones still unmatched
 """
 from __future__ import annotations
 
@@ -86,12 +87,22 @@ def main(argv: list[str]) -> None:
                 from .context import compute_all
                 logging.info("Startup refresh: context flags %s", compute_all(c))
                 db.kv_set(c, "stats_version", STATS_VERSION)
+        from .sync import reconcile_now, resume_needed, run
+        try:
+            reconcile_now()
+        except Exception as e:  # the directory may be unreachable for a moment; every sync tries again
+            logging.warning("Startup member matching skipped: %s", e)
         with db.conn() as c:
             empty = not c.execute("SELECT 1 FROM sync_runs WHERE status = 'ok' LIMIT 1").fetchone()
-        if empty:
+            resume = resume_needed(c)
+        if empty and not resume:
             logging.info("No completed sync yet; starting the backfill now (this takes a while).")
-            from .sync import run
             run("backfill")
+        elif resume:
+            # A restart (a crash, or an update that couldn't wait) cut off the last sync: start it again now instead
+            # of waiting up to 6 hours for the next one. Each step fetches only what's still new.
+            logging.info("The last sync was cut off; starting it again now.")
+            run("resume")
         os.execv("/usr/local/bin/supercronic", ["/usr/local/bin/supercronic", "-quiet", "-passthrough-logs", "/app/crontab"])
     elif cmd == "requests":
         # Every minute from cron: runs a Sync now request from the app, if one is waiting. Quiet when there is none.
@@ -99,6 +110,13 @@ def main(argv: list[str]) -> None:
         out = take_request()
         if out:
             logging.info("Sync request: %s", out)
+    elif cmd == "reconcile":
+        db.migrate()
+        from .sync import reconcile_now
+        out = reconcile_now()
+        print(out["merged"], "filers merged into their member record")
+        for m in out["unmatched"]:
+            print(f"Still unmatched: {m['full_name']} ({m['chamber']}, {m['state'] or 'no state'}): {m['why']}")
     elif cmd == "serve":
         db.migrate()
         from .server import serve

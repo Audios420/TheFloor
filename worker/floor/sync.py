@@ -315,17 +315,19 @@ def outside_data(c, progress=None) -> dict:
     out = {}
     since = backfill_from()
     steps = (
-        ("hearings", hearings.sync, lambda: PoliteSession(min_interval=0.8), "HEARINGS_PER_SYNC", 1500),
+        # The SEC steps come first: they're quick (EDGAR allows 10 requests a second) and fill the stock page's earnings
+        # dates, finances and calls, while the slower government APIs below wait seconds between requests.
         ("insiders", insiders.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
          "INSIDERS_PER_SYNC", 3000),
         # After insiders: that step notes which filings to read.
         ("calls", calls.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
          "CALLS_PER_SYNC", 300),
+        ("financials", financials.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
+         "FINANCIALS_PER_SYNC", 150),
+        ("hearings", hearings.sync, lambda: PoliteSession(min_interval=0.8), "HEARINGS_PER_SYNC", 1500),
         ("donors", donors.sync, lambda: PoliteSession(min_interval=4), "FEC_PER_SYNC", 600),
         ("lobbying", lobbying.sync, lambda: PoliteSession(min_interval=4.5), "LDA_PER_SYNC", 300),
         ("contracts", contracts.sync, lambda: PoliteSession(min_interval=1), "CONTRACTS_PER_SYNC", 400),
-        ("financials", financials.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
-         "FINANCIALS_PER_SYNC", 150),
     )
     for name, fn, session, env, default in steps:
         if progress:
@@ -397,7 +399,8 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
             c.commit()
         else:
             d = legislators.Directory(data["legislators-current.json"], data["legislators-historical.json"])
-        # Fold filers kept unmatched (a title in the name, say) into their member record once the name fits.
+        # Fold filers kept unmatched (a title in the name, say) into their member record once the name fits. Runs
+        # first so a sync cut off later still fixes them.
         stats["members_merged"] = legislators.reconcile_unmatched(c, d)
         c.commit()
         if _daily(c, "securities_at"):
@@ -480,6 +483,32 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
     c.close()
     log.info("Sync %s finished: %s", status, stats)
     return stats
+
+
+# A cut-off sync is started again when the worker restarts, unless that restart came from the resumed run itself
+# (a crash that would repeat) or the cut-off run is older than this.
+RESUME_WITHIN_HOURS = 24
+
+
+def resume_needed(c) -> bool:
+    """True when the latest sync was cut off (still marked running, or interrupted) and no sync has finished since."""
+    last = c.execute("""SELECT kind, status, finished_at IS NULL AS open, started_at > now() - make_interval(hours => %s) AS recent
+                        FROM sync_runs ORDER BY id DESC LIMIT 1""", (RESUME_WITHIN_HOURS,)).fetchone()
+    if not last or not last["recent"] or last["kind"] == "resume":
+        return False
+    if not c.execute("SELECT 1 FROM sync_runs WHERE status = 'ok' LIMIT 1").fetchone():
+        return False  # never finished one: the startup backfill handles that
+    return bool(last["open"]) or last["status"] == "interrupted"
+
+
+def reconcile_now() -> dict:
+    """Fold unmatched filers into their member records now (also the start of every sync), and say why the rest
+    didn't match. Used at worker start and by `cli reconcile`."""
+    d = legislators.load_directory(PoliteSession(min_interval=0.2))
+    with conn() as c:
+        merged = legislators.reconcile_unmatched(c, d)
+        c.commit()
+        return {"merged": merged, "unmatched": legislators.unmatched_report(c, d)}
 
 
 def take_request() -> dict:
