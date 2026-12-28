@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import SyncNow from "@/components/v2/SyncNow";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { forget, useData } from "@/components/v2/data";
@@ -101,6 +102,7 @@ export default function YouPage() {
           )) : a.data && <p className="v-empty">Follow a member from their page.</p>}
         </div>
       </Section>
+      {me.data?.owner && <Section title="Data"><SyncNow /></Section>}
       <Section title="Settings">
         <div className="v-list">
           <Link href="/classic" className="v-card v-li"><div className="v-li__main"><b>Users and password</b><small>Still in the classic version for now</small></div><div className="v-li__end">›</div></Link>

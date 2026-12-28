@@ -377,3 +377,42 @@ CREATE TABLE IF NOT EXISTS earnings_dates (
   accession  TEXT,
   PRIMARY KEY (ticker, d)
 );
+
+-- Daily candles (floor/prices.py): open, high and low are adjusted with the same factor as the close (adjclose / close),
+-- so a split or dividend doesn't show up as a gap. Volume is as traded. Older rows stay NULL until the next refetch.
+ALTER TABLE prices ADD COLUMN IF NOT EXISTS open   DOUBLE PRECISION;
+ALTER TABLE prices ADD COLUMN IF NOT EXISTS high   DOUBLE PRECISION;
+ALTER TABLE prices ADD COLUMN IF NOT EXISTS low    DOUBLE PRECISION;
+ALTER TABLE prices ADD COLUMN IF NOT EXISTS volume BIGINT;
+
+-- Quarterly figures from the SEC's XBRL companyfacts API (floor/financials.py). A figure the company doesn't tag in a
+-- way we recognise stays NULL; nothing is estimated. Q4 flows are the year's total minus the first three quarters.
+CREATE TABLE IF NOT EXISTS financials (
+  ticker      TEXT NOT NULL,
+  period      TEXT NOT NULL,                -- calendar quarter, e.g. CY2025Q3
+  period_end  DATE NOT NULL,
+  cash        DOUBLE PRECISION,             -- cash and cash equivalents at the quarter's end
+  debt        DOUBLE PRECISION,             -- long-term debt (current and non-current) at the quarter's end
+  revenue     DOUBLE PRECISION,             -- for the quarter
+  net_income  DOUBLE PRECISION,             -- for the quarter
+  PRIMARY KEY (ticker, period)
+);
+CREATE TABLE IF NOT EXISTS financials_meta (
+  ticker      TEXT PRIMARY KEY,
+  fetched_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  status      TEXT NOT NULL                 -- ok / none (no XBRL facts, e.g. an ETF) / error
+);
+
+-- Sync now (You screen): the web app adds a request, the worker picks it up within a minute (cli requests).
+CREATE TABLE IF NOT EXISTS sync_requests (
+  id            SERIAL PRIMARY KEY,
+  requested_by  TEXT NOT NULL,
+  requested_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  status        TEXT NOT NULL DEFAULT 'pending',   -- pending / running / done / already_running / interrupted / error
+  run_id        INT,
+  picked_at     TIMESTAMPTZ,
+  finished_at   TIMESTAMPTZ
+);
+-- Live progress of the running sync, written from a separate connection so it shows before the sync commits.
+ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS stage TEXT;
+ALTER TABLE sync_runs ADD COLUMN IF NOT EXISTS progress JSONB;

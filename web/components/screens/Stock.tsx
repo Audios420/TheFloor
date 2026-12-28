@@ -69,7 +69,10 @@ export default function Stock() {
     await api("/api/watches", { json: next ? { ticker: s.ticker, enabled: true } : { ticker: s.ticker, remove: true } }).catch(() => {});
   }
 
-  const prices = s?.prices.map((p) => p.close) || [];
+  // The API returns a year; the classic screen shows the last three months.
+  const cutoff = new Date(Date.now() - 92 * 864e5).toISOString().slice(0, 10);
+  const recentP = s?.prices.filter((p) => p.d >= cutoff) || [];
+  const prices = recentP.map((p) => p.close);
   const last = prices[prices.length - 1];
   const first = prices[0];
   return (
@@ -86,7 +89,7 @@ export default function Stock() {
             </div>
             <div className="x-h" style={{ gap: 2 }}>
               <p className="x-price">{last !== undefined ? "$" + last.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "No price"}</p>
-              <p className="x-muted">{last !== undefined && first ? <><span className={last >= first ? "x-up" : "x-down"}>{pct((last / first - 1) * 100)}</span> over 3 months · close {day(s.prices[s.prices.length - 1].d)}</> : "Price data unavailable for this symbol"}</p>
+              <p className="x-muted">{last !== undefined && first ? <><span className={last >= first ? "x-up" : "x-down"}>{pct((last / first - 1) * 100)}</span> over 3 months · close {day(recentP[recentP.length - 1].d)}</> : "Price data unavailable for this symbol"}</p>
             </div>
             {prices.length > 1 && <Spark data={prices} drawKey={s.ticker} ariaLabel={`${s.ticker} price over the last three months, ending at $${last?.toFixed(2)}`} />}
             <div className="x-card">

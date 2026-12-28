@@ -1,2 +1,4 @@
 # Sync every 6 hours (container time zone: America/New_York)
 15 */6 * * * python -m floor.cli sync
+# Sync now requests from the app's You screen (does nothing when none is waiting)
+* * * * * python -m floor.cli requests
