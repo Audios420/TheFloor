@@ -36,7 +36,45 @@ function QuarterBars({ title, rows, note }: { title: string; rows: { label: stri
   );
 }
 
-const RANGES = [["3M", 92], ["6M", 183], ["1Y", 366]] as const;
+// 1D and 1W come from recent prices (lib/quotes.ts); the rest from the daily prices the worker stores.
+const RANGES = [["1D", 1], ["1W", 7], ["3M", 92], ["6M", 183], ["1Y", 366]] as const;
+
+interface LiveBar { d: string; open: number; high: number; low: number; close: number; volume: number | null }
+interface Live { source: "alpaca_sip" | "alpaca_iex" | "yahoo"; delay_min: number; price: number | null; as_of: string | null; prev_close: number | null;
+  ext_price: number | null; ext_as_of: string | null; ext_session: "pre" | "after" | null; session: "pre" | "regular" | "after" | "closed"; bars: LiveBar[]; volume_note: string | null }
+
+const nyDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+const nyTime = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+const nyDay = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" });
+/** "2:41 PM ET", or "Dec 26, 4:00 PM ET" when it isn't today in New York. */
+function etTime(iso: string): string {
+  const d = new Date(iso);
+  const today = nyDate.format(new Date()) === nyDate.format(d);
+  return `${today ? "" : nyDay.format(d) + ", "}${nyTime.format(d)} ET`;
+}
+const SOURCE: Record<Live["source"], string> = {
+  alpaca_sip: "About 15 minutes behind, all US exchanges, from Alpaca",
+  alpaca_iex: "Live from one exchange (IEX) through Alpaca, so it can differ a little from the whole market",
+  yahoo: "Up to about 15 minutes behind, from Yahoo Finance",
+};
+const SESSION: Record<Live["session"], string> = { pre: "Pre-market", regular: "Market open", after: "After hours", closed: "Market closed" };
+
+/** The current price with its time, its source and how far behind it is, over the chart. */
+function LivePrice({ v }: { v: Live }) {
+  if (v.price === null || !v.as_of) return null;
+  const chg = v.prev_close ? (v.price / v.prev_close - 1) * 100 : null;
+  return (
+    <div className="v-live">
+      <div className="v-panel__head" style={{ marginBottom: 2 }}>
+        <h3>${v.price.toFixed(2)}</h3>
+        {chg !== null && <span className={chg >= 0 ? "up" : "down"}>{pct(chg)} on the day</span>}
+      </div>
+      <p className="v-live__meta"><span className={`v-live__dot v-live__dot--${v.session}`} />{SESSION[v.session]} · as of {etTime(v.as_of)}</p>
+      {v.ext_price !== null && v.ext_as_of && <p className="v-live__meta">{v.ext_session === "pre" ? "Pre-market" : "After hours"}: ${v.ext_price.toFixed(2)} at {etTime(v.ext_as_of)}</p>}
+      <p className="v-note" style={{ margin: "2px 0 10px" }}>{SOURCE[v.source]}.</p>
+    </div>
+  );
+}
 const FIN_ROWS = [["revenue", "Revenue"], ["net_income", "Profit"], ["cash", "Cash"], ["debt", "Debt"]] as const;
 
 function money(v: number | null): string {
@@ -72,25 +110,38 @@ export default function StockPage() {
   const { ticker } = useParams<{ ticker: string }>();
   const router = useRouter();
   const { data: s, error, reload } = useData<Stock>(`/api/stocks/${ticker}`);
-  const [busy, setBusy] = useState(false);
   const [range, setRange] = useState<number>(92);
+  const intraday = range === 1 || range === 7;
+  // Today's candles also carry the current price, so they load with the page; the week loads when it's picked.
+  const { data: today, error: todayErr } = useData<Live>(`/api/stocks/${ticker}/live?range=1D`);
+  const { data: week, error: weekErr } = useData<Live>(range === 7 ? `/api/stocks/${ticker}/live?range=1W` : null);
+  const [busy, setBusy] = useState(false);
   const watch = async () => {
     if (!s) return;
     setBusy(true);
     try { await api("/api/watches", { json: s.watching ? { ticker: s.ticker, remove: true } : { ticker: s.ticker } }); forget("/api/watchlist"); reload(); } finally { setBusy(false); }
   };
   const cutoff = new Date(Date.now() - range * 864e5).toISOString().slice(0, 10);
-  const prices = (s?.prices || []).filter((p) => p.d >= cutoff).map((p) => ({ ...p, close: Number(p.close) }));
+  const liveData = range === 1 ? today : range === 7 ? week : undefined;
+  const liveErr = range === 1 ? todayErr : weekErr;
+  const prices: Candle[] = intraday
+    ? (liveData?.bars || []).map((b) => ({ d: b.d, close: b.close, open: b.open, high: b.high, low: b.low, volume: b.volume }))
+    : (s?.prices || []).filter((p) => p.d >= cutoff).map((p) => ({ ...p, close: Number(p.close) }));
   const closes = prices.map((p) => p.close);
-  const first = prices[0]?.d;
+  // Day of each candle in New York, so a trade or an earnings date lands on its own day in the 1D and 1W charts.
+  const dayOf = (d: string) => (intraday ? nyDate.format(new Date(d)) : d);
+  const first = prices[0] ? dayOf(prices[0].d) : undefined;
+  const lastDay = prices.length ? dayOf(prices[prices.length - 1].d) : undefined;
   const rangeLabel = RANGES.find(([, d]) => d === range)?.[0] || "3M";
   // Each trade sits on the chart at its disclosure date: the day a follower could act.
-  const dots: CandleDot[] = (s?.trades || []).filter((t) => t.disclosure_date && first && t.disclosure_date >= first && (t.type === "buy" || t.type === "sell")).map((t) => {
-    let i = prices.findIndex((p) => p.d >= t.disclosure_date!);
+  const dots: CandleDot[] = (s?.trades || []).filter((t) => t.disclosure_date && first && lastDay && t.disclosure_date >= first && t.disclosure_date <= lastDay && (t.type === "buy" || t.type === "sell")).map((t) => {
+    let i = prices.findIndex((p) => dayOf(p.d) >= t.disclosure_date!);
     if (i < 0) i = prices.length - 1;
     return { i, kind: t.type as "buy" | "sell", label: `${t.full_name}: ${t.type} ${shortRange(t.amount_low, t.amount_high)}, disclosed ${day(t.disclosure_date)}` };
   });
-  const earnings = (s?.earnings || []).filter((e) => first && e >= first);
+  const earnings = (s?.earnings || []).filter((e) => first && lastDay && e >= first && e <= lastDay)
+    // CandleChart places a date at the first candle on or after it; intraday candles are timestamps, so use each day's first.
+    .map((e) => (intraday ? prices.find((p) => dayOf(p.d) >= e)?.d || e : e));
   const since = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
   const recent = (s?.trades || []).filter((t) => (t.trade_date || "") >= since);
   const buys = recent.filter((t) => t.type === "buy" && t.option_kind !== "put");
@@ -116,20 +167,25 @@ export default function StockPage() {
             <p className="v-muted" style={{ margin: "4px 0 0" }}>{s.name}</p>
           </header>
           <div className="v-card v-panel" style={{ marginTop: 0 }}>
-            <div className="v-panel__head">
-              <h3>{closes.length ? `$${closes[closes.length - 1].toFixed(2)}` : "No price"}</h3>
-              {chg !== null && <span className={chg >= 0 ? "up" : "down"}>{pct(chg)} in {rangeLabel}</span>}
-            </div>
+            {today && today.price !== null ? <LivePrice v={today} /> : (
+              <div className="v-panel__head">
+                <h3>{s.prices.length ? `$${Number(s.prices[s.prices.length - 1].close).toFixed(2)}` : "No price"}</h3>
+                {s.prices.length > 0 && <span className="v-muted">Close {day(s.prices[s.prices.length - 1].d)}</span>}
+              </div>
+            )}
             <div className="v-opts" role="group" aria-label="Chart range" style={{ margin: "0 0 10px" }}>
               {RANGES.map(([l, d]) => <button key={l} type="button" className={`v-opt${range === d ? " is-on" : ""}`} aria-pressed={range === d} onClick={() => setRange(d)}>{l}</button>)}
             </div>
-            <CandleChart rows={prices} dots={dots} earnings={earnings} label={`${s.ticker} daily candles over ${rangeLabel} with volume, earnings dates and Congress trades`} />
+            {!intraday && chg !== null && <p className={`v-live__chg ${chg >= 0 ? "up" : "down"}`}>{pct(chg)} in {rangeLabel}</p>}
+            {intraday && !liveData && (liveErr ? <p className="v-muted v-chart__empty">Recent prices aren't available right now.</p> : <Skeleton n={1} h={190} />)}
+            {(!intraday || liveData) && <CandleChart rows={prices} dots={dots} earnings={earnings}
+              label={`${s.ticker} ${range === 1 ? "5-minute candles for the latest trading day" : range === 7 ? "30-minute candles for the last five trading days" : `daily candles over ${rangeLabel}`} with volume, earnings dates and Congress trades`} />}
             <div className="v-keys">
               <span><i style={{ background: "var(--up)", height: 7, width: 7, borderRadius: 4 }} />Buys</span>
               <span><i style={{ background: "var(--down)", height: 7, width: 7, borderRadius: 4 }} />Sells</span>
               {earnings.length > 0 && <span><i className="v-key-earn" />Earnings</span>}
             </div>
-            <p className="v-note">Daily candles from the day's open, high, low and close, with volume below. Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : ""}</p>
+            <p className="v-note">{range === 1 ? "5-minute candles for the latest trading day, 9:30 AM to 4 PM New York time." : range === 7 ? "30-minute candles for the last five trading days, regular hours only." : "Daily candles from the day's open, high, low and close."}{prices.some((p) => p.volume) ? " Volume is below." : ""}{intraday && liveData?.volume_note ? " " + liveData.volume_note : ""} Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : ""}</p>
           </div>
           {!!s.financials?.length && <Financials rows={s.financials} />}
           <div className="v-tiles">

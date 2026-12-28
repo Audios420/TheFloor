@@ -113,6 +113,8 @@ set_env COMPOSE_PROFILES standalone
 # Optional, leave out if the person gave no value:
 set_env DATA_GOV_API_KEY "<DATA_GOV_API_KEY>"
 set_env SEC_USER_AGENT   "<SEC_CONTACT>"
+set_env ALPACA_KEY_ID     "<ALPACA_KEY_ID>"
+set_env ALPACA_SECRET_KEY "<ALPACA_SECRET_KEY>"
 ```
 
 Replace each `<...>` with the value from the table. Values with spaces (such as `SEC_USER_AGENT`) are fine
@@ -132,6 +134,7 @@ without quotes in `.env`. `APP_PASSWORD` must not contain `|` because of the `se
 | `OCR_PER_SYNC` | `40` | Scanned paper filings read each sync. `docker-compose.yml` sets this for the worker, so the value here is not used. |
 | `DATA_GOV_API_KEY` | From api.data.gov | Hearings (Congress.gov) and company PAC gifts (FEC). Empty skips both. |
 | `SEC_USER_AGENT` | `Name email` | Insider buys (Form 4), earnings dates and company finances (XBRL). Empty skips all three. |
+| `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY` | From the person's free Alpaca account (paper trading is enough) | The current price and the 1D and 1W charts on stock pages, about 15 minutes behind. Read by the web app only, never sent to the browser or logged. Only the owner sees Alpaca's prices, because its data is licensed to the account holder; other users, and everyone while these are empty, get Yahoo's. After setting them on a running server, `docker compose up -d web` reloads them. |
 | `HEARINGS_PER_SYNC`, `INSIDERS_PER_SYNC`, `FEC_PER_SYNC`, `FINANCIALS_PER_SYNC`, `LDA_PER_SYNC`, `CONTRACTS_PER_SYNC` | Leave the defaults | Request budgets per sync, so the first fill spreads over a few syncs. |
 | `LDA_API_KEY` | Optional | A free lda.gov key raises the lobbying rate limit. |
 | `LDA_ENABLED`, `USASPENDING_ENABLED` | `1` | Lobbying and federal contracts. They need no key. `0` turns either off. |
