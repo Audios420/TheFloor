@@ -46,7 +46,8 @@ export const V2_TOOLS: McpTool[] = [
     name: "top_floor_scores",
     description: "Recent bullish buys (shares or calls) ranked by Floor Score (beta, 1-99), with the reasons behind each score " +
       "(cluster, top_trader, size, first_position, direct, committee, fast_filer, ran_up) and any context flags. " +
-      "Use it to find the buys most worth researching right now. Context flags are shown but do not change the score.",
+      "Use it to find the buys most worth researching right now. Context flags are shown but do not change the score. " +
+      "Buys filed more than 90 days after the trade get no score and are left out (they are late filings, too old to act on).",
     inputSchema: {
       type: "object",
       properties: {

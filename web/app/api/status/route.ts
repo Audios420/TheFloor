@@ -15,7 +15,9 @@ export async function GET() {
                 (SELECT count(*)::int FROM trades WHERE source = 'ocr') AS scanned_trades,
                 (SELECT max(disclosure_date) FROM trades) AS latest,
                 (SELECT max(d) FROM prices WHERE ticker = 'SPY') AS prices_as_of,
-                (SELECT max(finished_at) FROM sync_runs WHERE status = 'ok') AS last_ok`),
+                (SELECT max(finished_at) FROM sync_runs WHERE status = 'ok') AS last_ok,
+                -- Filers the sync couldn't match to the member directory (candidates file too, so a few are expected).
+                (SELECT count(*)::int FROM members WHERE bioguide IS NULL AND chamber IN ('House', 'Senate')) AS unmatched_members`),
     one<{ deploy: any; backup: any }>(`SELECT (SELECT value FROM kv WHERE key = 'deploy') AS deploy,
                                               (SELECT value FROM kv WHERE key = 'backup') AS backup`),
   ]);
