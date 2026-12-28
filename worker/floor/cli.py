@@ -17,7 +17,7 @@ import sys
 from . import db
 
 # Bump when member_stats gains columns, so the worker recomputes them once at start instead of waiting for a sync.
-STATS_VERSION = 5
+STATS_VERSION = 6
 
 
 def main(argv: list[str]) -> None:
@@ -40,6 +40,8 @@ def main(argv: list[str]) -> None:
             print(compute_track_records(c), "track records")
             from .signals import compute_unusual
             print(compute_unusual(c), "unusual-trade flags changed")
+            from .context import compute_all
+            print(compute_all(c), "context flags")
     elif cmd == "ocr":
         db.migrate()
         from .analytics import compute_member_stats
@@ -53,6 +55,8 @@ def main(argv: list[str]) -> None:
             from .track import compute_track_records
             compute_track_records(c)
             compute_unusual(c)
+            from .context import compute_all
+            compute_all(c)
     elif cmd == "cron":
         db.migrate()
         # Fill columns a new release added (they would otherwise stay empty until the next 6-hourly sync).
@@ -66,6 +70,8 @@ def main(argv: list[str]) -> None:
                 logging.info("Startup refresh: %d track records", compute_track_records(c))
                 from .signals import compute_unusual
                 logging.info("Startup refresh: %d unusual-trade flags", compute_unusual(c))
+                from .context import compute_all
+                logging.info("Startup refresh: context flags %s", compute_all(c))
                 db.kv_set(c, "stats_version", STATS_VERSION)
         with db.conn() as c:
             empty = not c.execute("SELECT 1 FROM sync_runs WHERE status = 'ok' LIMIT 1").fetchone()

@@ -10,7 +10,7 @@ import traceback
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
-from . import alerts, analytics, house, legislators, ocr, prices, returns, senate, signals, track
+from . import alerts, analytics, context, house, legislators, ocr, prices, returns, senate, signals, track
 from .db import connect, kv_get, kv_set
 from .dedupe import remove_house_duplicates
 from .net import PoliteSession
@@ -370,6 +370,8 @@ def run(kind: str = "sync", skip_prices: bool = False) -> dict:
         log.info("Leaderboard stats for %d members", n)
         log.info("Track records for %d members", track.compute_track_records(c))
         log.info("Unusual-trade flags: %d rows changed", signals.compute_unusual(c))
+        c.commit()
+        stats["context_flags"] = context.compute_all(c)
         c.commit()
         stats["notifications"] = alerts.generate(c, quiet=first_run or kind == "backfill")
         c.commit()

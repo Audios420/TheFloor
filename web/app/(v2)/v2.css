@@ -99,6 +99,9 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-trade__foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .v-trade__meta { margin-left: auto; font-size: 11px; color: var(--sec); }
 .v-trade__meta.down { color: var(--down); }
+/* Context flags: timing worth a look, shown apart from the Floor Score reasons. */
+.v-flag { margin: 10px 0 0; padding: 8px 10px; border-left: 2px solid var(--gold); background: rgba(255, 255, 255, 0.03); border-radius: 0 8px 8px 0; font-size: 12px; line-height: 1.45; color: var(--sec); }
+.v-flag b { color: var(--text); font-weight: 600; margin-right: 4px; }
 
 /* cluster card */
 .v-cluster { padding: 18px; display: grid; gap: 12px; }

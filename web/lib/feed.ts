@@ -1,6 +1,7 @@
 // The Feed query, shared by /api/feed (pages of 30) and /api/feed/export (CSV).
 import { q } from "./db";
 import { CHG_SQL, COMMITTEE_HIT_SQL, TRADE_COLS } from "./sql";
+import { FLAGGED_SQL } from "./v2/flags";
 
 /** Feed sort orders. Each ends in a unique key (id) so paging with OFFSET stays stable. */
 export const ORDER: Record<string, string> = {
@@ -31,6 +32,9 @@ export async function feedRows(opts: { f: string; sort: string; query: string; l
   if (f === "house") where.push("m.chamber = 'House'");
   if (f === "big") where.push("t.amount_low > 50000");
   if (f === "committee") where.push(COMMITTEE_HIT_SQL);
+  // A spouse's, joint or child's account (the STOCK Act covers all three).
+  if (f === "family") where.push("t.owner IN ('Spouse', 'Joint', 'Dependent')");
+  if (f === "flagged") where.push(FLAGGED_SQL);
   if (sort === "gain" || sort === "loss") where.push("t.chg_disc IS NOT NULL");
   if (sort === "gain_trade" || sort === "loss_trade") where.push("t.chg_trade IS NOT NULL");
   if (query) {
