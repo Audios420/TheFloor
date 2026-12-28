@@ -3,6 +3,9 @@ import { analytics, one, ownerId, q } from "./db";
 import { CHG_SQL, TRADE_COLS } from "./sql";
 import { ANALYSIS_GUIDE, clusterBuys, memberAnalysisData } from "./analysis";
 import { MIN_RANKED, parseHorizon, trackRecords } from "./signals";
+import { V2_TOOLS } from "./mcp-v2";
+import { attachFlags } from "./v2/flags";
+import { flagText, type TradeFlag } from "@/components/v2/flags";
 
 type Json = Record<string, unknown>;
 interface Tool {
@@ -28,7 +31,7 @@ async function findMember(name: string) {
 export const TOOLS: Tool[] = [
   {
     name: "latest_trades",
-    description: "Latest congressional stock trade disclosures, newest disclosure first. Optional search (member name, ticker or company) and filter.",
+    description: "Latest congressional stock trade disclosures, newest disclosure first, with any context flags. Optional search (member name, ticker or company) and filter.",
     inputSchema: {
       type: "object",
       properties: {
@@ -53,7 +56,8 @@ export const TOOLS: Tool[] = [
       const rows = await q(`SELECT ${TRADE_COLS}, ${CHG_SQL} FROM trades t JOIN members m ON m.id = t.member_id
         LEFT JOIN securities s ON s.ticker = t.ticker
         WHERE ${where.join(" AND ")} ORDER BY t.disclosure_date DESC, t.id DESC LIMIT $${params.length}`, params);
-      return { trades: rows.map((r) => ({ ...r, pct_since_trade: r.chg, pct_since_disclosure: r.chg_disc, spy_since_disclosure: r.spy_disc,
+      const flagged = await attachFlags(rows);
+      return { trades: flagged.map((r) => ({ ...r, flags: r.flags.map((f: TradeFlag) => ({ kind: f.kind, text: flagText(f) })), pct_since_trade: r.chg, pct_since_disclosure: r.chg_disc, spy_since_disclosure: r.spy_disc,
         chg: undefined, chg_disc: undefined, spy_disc: undefined })), note: NOTE };
     },
   },
@@ -215,6 +219,7 @@ export const TOOLS: Tool[] = [
       return { portfolios: out, note: "Paper trading only. " + NOTE };
     },
   },
+  ...V2_TOOLS,
 ];
 
 /** MCP prompts: shown in claude.ai's "+" menu for this connector. */
