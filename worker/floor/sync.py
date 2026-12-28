@@ -272,7 +272,7 @@ def ocr_filing(c, s: PoliteSession, client: senate.SenateClient | None, f: dict,
     return n, note
 
 
-def ocr_pending(c, limit: int | None = None) -> dict:
+def ocr_pending(c, limit: int | None = None, progress=None, minutes: float | None = None) -> dict:
     """OCR paper filings this reader version hasn't tried yet. New paper filings from each sync land here too."""
     # Unread filings first. Filings an older reader already read are re-read only if that version is below
     # ocr.FULL_REREAD_BELOW, or (version 1) if they hit its 40-page cap and may have lost later pages.
@@ -285,6 +285,7 @@ def ocr_pending(c, limit: int | None = None) -> dict:
     out = {"filings": 0, "trades": 0, "empty": 0, "errors": 0}
     if not todo:
         return out
+    t0 = time.monotonic()
     try:
         os.nice(10)  # OCR is CPU-heavy and this server also runs other apps: let them go first
     except OSError:
@@ -293,6 +294,13 @@ def ocr_pending(c, limit: int | None = None) -> dict:
     house_s, senate_s = PoliteSession(min_interval=0.5), PoliteSession(min_interval=1.5)
     client = senate.SenateClient(senate_s)
     for k, f in enumerate(todo, 1):
+        # A time limit per sync: one long scan can take many minutes, and the rest waits for the next sync.
+        if minutes and time.monotonic() - t0 > minutes * 60:
+            out["stopped_at_time_limit"] = len(todo) - k + 1
+            log.info("OCR: stopping after %.0f minutes; %d filings wait for the next sync", minutes, len(todo) - k + 1)
+            break
+        if progress:
+            progress("Scanned filings", k - 1, len(todo))
         try:
             n, note = ocr_filing(c, house_s, client, f, index)
             out["filings"] += 1
@@ -309,23 +317,69 @@ def ocr_pending(c, limit: int | None = None) -> dict:
     return out
 
 
+def scanned_filings(c, progress, stats: dict) -> dict:
+    """The OCR step of a sync, with its follow-up: prices for new tickers, then returns, stats and flags inputs."""
+    out: dict = {}
+    progress("Scanned filings")
+    try:
+        per_sync = int(os.environ.get("OCR_PER_SYNC", "40") or 0)
+        minutes = float(os.environ.get("OCR_MINUTES", "30") or 0)
+        if per_sync > 0:
+            out = ocr_pending(c, limit=per_sync, progress=progress, minutes=minutes or None)
+        if kv_get(c, "retick_version") != RETICK_VERSION:
+            out["reticked"] = retick_ocr(c)
+            kv_set(c, "retick_version", RETICK_VERSION)
+            c.commit()
+    except Exception as e:
+        c.rollback()
+        stats["errors"] += 1
+        log.error("OCR pass failed: %s\n%s", e, traceback.format_exc())
+    if not (out.get("trades") or out.get("reticked")):
+        return out
+    progress("Scanned filings: prices and scores")
+    try:
+        stats["house_duplicates_removed"] = stats.get("house_duplicates_removed", 0) + remove_house_duplicates(c)
+        c.commit()
+        missing = [r["ticker"] for r in c.execute("""SELECT DISTINCT t.ticker FROM trades t WHERE t.ticker IS NOT NULL
+                       AND NOT EXISTS (SELECT 1 FROM prices p WHERE p.ticker = t.ticker)
+                       AND NOT EXISTS (SELECT 1 FROM price_meta m WHERE m.ticker = t.ticker AND m.status = 'missing')""")]
+        s = PoliteSession(min_interval=0.35)
+        for t in missing[:200]:
+            prices.update_ticker(c, s, t)
+            c.commit()
+        returns.refresh(c)
+        c.commit()
+        analytics.compute_member_stats(c)
+        track.compute_track_records(c)
+        signals.compute_unusual(c)
+        options.refresh(c)
+        c.commit()
+    except Exception as e:  # the next sync redoes all of this anyway
+        c.rollback()
+        stats["errors"] += 1
+        log.error("Refresh after OCR failed: %s\n%s", e, traceback.format_exc())
+    return out
+
+
 def outside_data(c, progress=None) -> dict:
     """Hearings, insider purchases, PAC gifts, lobbying and contract awards for context flags. Hearings, insiders and PAC
     gifts need a free key or contact (.env.example) and are skipped without one; lobbying and contracts need none. Each run fetches only what's new, up to a request budget, so the first fill spreads over syncs."""
     out = {}
     since = backfill_from()
     steps = (
-        ("hearings", hearings.sync, lambda: PoliteSession(min_interval=0.8), "HEARINGS_PER_SYNC", 1500),
+        # The SEC steps come first: they're quick (EDGAR allows 10 requests a second) and fill the stock page's earnings
+        # dates, finances and calls, while the slower government APIs below wait seconds between requests.
         ("insiders", insiders.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
          "INSIDERS_PER_SYNC", 3000),
         # After insiders: that step notes which filings to read.
         ("calls", calls.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
          "CALLS_PER_SYNC", 300),
+        ("financials", financials.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
+         "FINANCIALS_PER_SYNC", 150),
+        ("hearings", hearings.sync, lambda: PoliteSession(min_interval=0.8), "HEARINGS_PER_SYNC", 1500),
         ("donors", donors.sync, lambda: PoliteSession(min_interval=4), "FEC_PER_SYNC", 600),
         ("lobbying", lobbying.sync, lambda: PoliteSession(min_interval=4.5), "LDA_PER_SYNC", 300),
         ("contracts", contracts.sync, lambda: PoliteSession(min_interval=1), "CONTRACTS_PER_SYNC", 400),
-        ("financials", financials.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
-         "FINANCIALS_PER_SYNC", 150),
     )
     for name, fn, session, env, default in steps:
         if progress:
@@ -397,7 +451,8 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
             c.commit()
         else:
             d = legislators.Directory(data["legislators-current.json"], data["legislators-historical.json"])
-        # Fold filers kept unmatched (a title in the name, say) into their member record once the name fits.
+        # Fold filers kept unmatched (a title in the name, say) into their member record once the name fits. Runs
+        # first so a sync cut off later still fixes them.
         stats["members_merged"] = legislators.reconcile_unmatched(c, d)
         c.commit()
         if _daily(c, "securities_at"):
@@ -417,21 +472,6 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
                 c.rollback()
                 stats["errors"] += 1
                 log.error("%s sync failed: %s\n%s", name, e, traceback.format_exc())
-        try:
-            # A sync OCRs at most OCR_PER_SYNC scans (default 40, a few minutes); 0 turns it off.
-            # `cli ocr` works through a backlog in one go.
-            progress("Scanned filings")
-            per_sync = int(os.environ.get("OCR_PER_SYNC", "40") or 0)
-            if per_sync > 0:
-                stats["ocr"] = ocr_pending(c, limit=per_sync)
-            if kv_get(c, "retick_version") != RETICK_VERSION:
-                stats["reticked"] = retick_ocr(c)
-                kv_set(c, "retick_version", RETICK_VERSION)
-                c.commit()
-        except Exception as e:
-            c.rollback()
-            stats["errors"] += 1
-            log.error("OCR pass failed: %s\n%s", e, traceback.format_exc())
         stats["house_duplicates_removed"] = remove_house_duplicates(c)
         c.commit()
         if not skip_prices:
@@ -454,6 +494,9 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
         c.commit()
         stats["option_details"] = options.refresh(c)
         stats["outside_data"] = outside_data(c, progress)
+        # Scanned paper filings come last of the fetching steps: OCR can take minutes a filing, and prices, the SEC
+        # panels and everything above shouldn't wait for it. What it adds gets prices, returns and stats right after.
+        stats["ocr"] = scanned_filings(c, progress, stats)
         progress("Context flags")
         stats["context_flags"] = context.compute_all(c)
         c.commit()
@@ -480,6 +523,32 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
     c.close()
     log.info("Sync %s finished: %s", status, stats)
     return stats
+
+
+# A cut-off sync is started again when the worker restarts, unless that restart came from the resumed run itself
+# (a crash that would repeat) or the cut-off run is older than this.
+RESUME_WITHIN_HOURS = 24
+
+
+def resume_needed(c) -> bool:
+    """True when the latest sync was cut off (still marked running, or interrupted) and no sync has finished since."""
+    last = c.execute("""SELECT kind, status, finished_at IS NULL AS open, started_at > now() - make_interval(hours => %s) AS recent
+                        FROM sync_runs ORDER BY id DESC LIMIT 1""", (RESUME_WITHIN_HOURS,)).fetchone()
+    if not last or not last["recent"] or last["kind"] == "resume":
+        return False
+    if not c.execute("SELECT 1 FROM sync_runs WHERE status = 'ok' LIMIT 1").fetchone():
+        return False  # never finished one: the startup backfill handles that
+    return bool(last["open"]) or last["status"] == "interrupted"
+
+
+def reconcile_now() -> dict:
+    """Fold unmatched filers into their member records now (also the start of every sync), and say why the rest
+    didn't match. Used at worker start and by `cli reconcile`."""
+    d = legislators.load_directory(PoliteSession(min_interval=0.2))
+    with conn() as c:
+        merged = legislators.reconcile_unmatched(c, d)
+        c.commit()
+        return {"merged": merged, "unmatched": legislators.unmatched_report(c, d)}
 
 
 def take_request() -> dict:

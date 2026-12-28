@@ -8,6 +8,7 @@ and `design/index.html` the approved mockup. Keep `thefloorprogress.md` updated 
 ## Shipping
 
 - Commits on `main` deploy automatically: the server checks GitHub every 20 minutes, pulls, and runs `docker compose up -d --build`.
+  It waits while a data sync is running (up to 3 hours), and the worker restarts a sync that a restart cut off (`kind = 'resume'`).
   Push finished, checked work only. Branches and pull requests deploy once merged into `main`.
 - Never commit secrets. They live only in `.env` on the server; `.env.example` lists the names.
 

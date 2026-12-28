@@ -30,6 +30,20 @@ record_deploy() {
     >/dev/null 2>&1 || true
 }
 
+# How long an update waits for a running data sync before going ahead anyway (a stuck sync mustn't block updates).
+SYNC_WAIT_HOURS="${SYNC_WAIT_HOURS:-3}"
+
+# Prints the running sync's stage and minutes so far, if one is running and younger than SYNC_WAIT_HOURS; else nothing.
+# "Running" means the worker holds the sync lock (pg advisory lock 777), not just a row left marked running.
+running_sync() {
+  docker compose exec -T db psql -U floor -d floor -tA -F ' ' -c "
+    SELECT coalesce(r.stage, 'starting'), round(extract(epoch FROM now() - r.started_at) / 60)
+    FROM sync_runs r
+    WHERE r.finished_at IS NULL AND r.started_at > now() - make_interval(hours => ${SYNC_WAIT_HOURS})
+      AND EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 777 AND granted)
+    ORDER BY r.id DESC LIMIT 1" 2>/dev/null || true
+}
+
 main() {
   cd "$(dirname "$(readlink -f "$0")")/.."
   local branch="${DEPLOY_BRANCH:-main}"
@@ -53,6 +67,14 @@ main() {
     echo "Files were edited directly on the server, so I won't overwrite them."
     echo "Run 'git status' in $(pwd), then commit and push or discard those edits."
     exit 1
+  fi
+
+  # Recreating the worker would cut off a running sync, so the update waits for it (checked again every 20 minutes).
+  local busy
+  busy="$(running_sync)"
+  if [ -n "$busy" ]; then
+    echo "A data sync is running (stage: ${busy% *}, ${busy##* } minutes so far). The update waits for it to finish."
+    exit 0
   fi
 
   if [ "$here" != "$there" ]; then

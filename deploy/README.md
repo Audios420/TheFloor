@@ -3,6 +3,10 @@
 The server checks GitHub every 20 minutes. When `main` has new commits, it pulls them
 and runs `docker compose up -d --build`.
 
+While a data sync is running, the update waits for it (the check repeats every 20 minutes), because recreating the
+worker would cut the sync off. A sync running longer than 3 hours (`SYNC_WAIT_HOURS`) no longer holds updates back. If a
+restart cuts a sync off anyway, the worker starts it again as soon as it comes back.
+
 - See recent runs: `journalctl -u thefloor-autodeploy -n 50`
 - Deploy right now: `sudo systemctl start thefloor-autodeploy`
 - Pause auto-deploy: `sudo systemctl stop thefloor-autodeploy.timer`
