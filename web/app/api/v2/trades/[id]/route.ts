@@ -14,7 +14,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const id = Number((await params).id);
   if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: "Trade not found" }, { status: 404 });
   const t = await one(`
-    SELECT ${TRADE_COLS}, ${CHG_SQL}, t.member_id, t.description, t.asset_type,
+    SELECT ${TRADE_COLS}, ${CHG_SQL}, t.member_id, t.description, t.asset_type, to_jsonb(t) ->> 'amended_on' AS amended_on,
            f.filing_date, f.chamber AS filing_chamber, f.url AS filing_url,
            (SELECT count(*)::int FROM trades x WHERE x.filing_id = t.filing_id) AS filing_trades
     FROM trades t JOIN members m ON m.id = t.member_id
