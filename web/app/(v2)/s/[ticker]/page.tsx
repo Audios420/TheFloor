@@ -7,10 +7,32 @@ import LineChart, { type Dot } from "@/components/v2/LineChart";
 import { optionLabel, shortDated } from "@/components/v2/TradeCard";
 import { forget, useData } from "@/components/v2/data";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
-import { day, pct, shortRange } from "@/lib/format";
+import { day, pct, shortRange, shortMoney } from "@/lib/format";
 
 interface StockT { id: number; type: "buy" | "sell" | "exchange"; amount_low: number | null; amount_high: number | null; trade_date: string | null; disclosure_date: string | null; option_kind: string | null; option_strike?: number | null; option_expiry?: string | null; slug: string; full_name: string; party: string | null; state: string | null; chamber: string }
-interface Stock { ticker: string; name: string; sector: string; industry: string | null; prices: { d: string; close: number }[]; trades: StockT[]; watching: boolean }
+interface Stock { ticker: string; name: string; sector: string; industry: string | null; prices: { d: string; close: number }[]; trades: StockT[]; watching: boolean;
+  lobbying?: { year: number; quarter: number; amount: number; filings: number; issues: string[] }[];
+  contracts?: { q_start: string; amount: number }[] }
+
+function quarterLabel(d: string): string {
+  const [y, m] = d.split("-").map(Number);
+  return `Q${Math.floor((m - 1) / 3) + 1} ${String(y).slice(2)}`;
+}
+
+function QuarterBars({ title, rows, note }: { title: string; rows: { label: string; amount: number }[]; note: string }) {
+  const max = Math.max(1, ...rows.map((r) => r.amount));
+  return (
+    <div className="v-card v-panel">
+      <div className="v-panel__head"><h3>{title}</h3><span className="v-muted">{shortMoney(rows[rows.length - 1].amount)} last quarter</span></div>
+      <div className="v-qbars" role="img" aria-label={`${title} by quarter: ${rows.map((r) => `${r.label} ${shortMoney(r.amount)}`).join(", ")}`}>
+        {rows.map((r) => (
+          <div key={r.label}><i style={{ height: `${Math.max(3, (r.amount / max) * 100)}%` }} /><small>{r.label}</small></div>
+        ))}
+      </div>
+      <p className="v-note">{note}</p>
+    </div>
+  );
+}
 
 export default function StockPage() {
   const { ticker } = useParams<{ ticker: string }>();
@@ -85,6 +107,10 @@ export default function StockPage() {
               <p className="v-note">Short-dated means it expires within 60 days of the trade. Many filings leave out the strike or expiry.</p>
             </div>
           )}
+          {!!s.lobbying?.length && <QuarterBars title="Lobbying spend" rows={s.lobbying.map((l) => ({ label: `Q${l.quarter} ${String(l.year).slice(2)}`, amount: l.amount }))}
+            note={`Reported to lda.gov by the company and the firms it hires.${s.lobbying[s.lobbying.length - 1].issues.length ? " Latest issues: " + s.lobbying[s.lobbying.length - 1].issues.slice(0, 4).join(", ") + "." : ""} Matched by company name.`} />}
+          {!!s.contracts?.length && <QuarterBars title="Federal contract awards" rows={s.contracts.map((c) => ({ label: quarterLabel(c.q_start), amount: c.amount }))}
+            note="Money the government committed to contracts, from USAspending.gov. Matched by company name, so subsidiaries with other names are missing." />}
           <section className="v-section">
             <header className="v-section__head"><h2>Who traded it</h2></header>
             <div className="v-list">

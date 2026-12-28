@@ -1,5 +1,7 @@
 """SEC EDGAR Form 4: company insiders' open-market purchases, and the insider_buy context flag.
 
+The same submissions files also give earnings release dates (floor/earnings.py).
+
 The SEC asks every automated client to identify itself, so this step runs only when SEC_USER_AGENT is set to a name and
 contact email, e.g. "TheFloor you@example.com". It stays under the SEC's 10 requests a second.
 
@@ -14,6 +16,7 @@ import os
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 
+from . import earnings
 from .flagstore import replace_flags
 from .net import PoliteSession
 
@@ -104,11 +107,13 @@ def parse_form4(xml: str) -> list[dict]:
     return out
 
 
+# Every traded ticker (buys and sells, for earnings dates); `dates` holds stock-buy dates only (for Form 4s).
 WINDOWS_SQL = """
-SELECT t.ticker, min(t.trade_date) AS first, max(t.trade_date) AS last, array_agg(DISTINCT t.trade_date) AS dates
+SELECT t.ticker, min(t.trade_date) AS first, max(t.trade_date) AS last,
+       array_agg(DISTINCT t.trade_date) FILTER (WHERE t.type = 'buy' AND t.option_kind IS NULL
+                                                AND coalesce(t.asset_type, 'Stock') = 'Stock') AS dates
 FROM trades t
-WHERE t.type = 'buy' AND t.option_kind IS NULL AND t.ticker IS NOT NULL AND t.trade_date >= %s
-  AND coalesce(t.asset_type, 'Stock') = 'Stock'
+WHERE t.type IN ('buy', 'sell') AND t.ticker IS NOT NULL AND t.trade_date >= %s
 GROUP BY t.ticker ORDER BY max(t.trade_date) DESC
 """
 
@@ -135,7 +140,9 @@ def sync(c, s: PoliteSession, since: date, budget: int = 3000) -> dict:
             used += 1
             r.raise_for_status()
             j = r.json()
-            forms = form4_list(j.get("filings", {}).get("recent", {}))
+            recent = j.get("filings", {}).get("recent", {})
+            forms = form4_list(recent)
+            out["earnings"] = out.get("earnings", 0) + earnings.save(c, w["ticker"], earnings.earnings_list(recent))
             lo = w["first"] - timedelta(days=INSIDER_DAYS)
             # Older filings live in extra files; read the ones that overlap the window.
             for f in j.get("filings", {}).get("files", []):
@@ -144,11 +151,12 @@ def sync(c, s: PoliteSession, since: date, budget: int = 3000) -> dict:
                     used += 1
                     if rr.ok:
                         forms += form4_list(rr.json())
+                        earnings.save(c, w["ticker"], earnings.earnings_list(rr.json()))
         except Exception as e:
             out["errors"] += 1
             log.warning("SEC submissions for %s failed: %s", w["ticker"], e)
             continue
-        dates = w["dates"]
+        dates = w["dates"] or []
         for f in forms:
             if f["accession"] in seen or used >= budget:
                 continue

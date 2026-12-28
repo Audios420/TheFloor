@@ -10,7 +10,8 @@ import traceback
 from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher, get_close_matches
 
-from . import (alerts, analytics, context, donors, hearings, house, insiders, legislators, ocr, options, prices, returns,
+from . import (alerts, analytics, context, contracts, donors, hearings, house, insiders, legislators, lobbying, ocr, options,
+               prices, returns,
                senate, signals, track)
 from .db import connect, kv_get, kv_set
 from .dedupe import remove_house_duplicates
@@ -309,8 +310,8 @@ def ocr_pending(c, limit: int | None = None) -> dict:
 
 
 def outside_data(c) -> dict:
-    """Hearings, insider purchases and PAC gifts for context flags. Each needs a free key or contact (.env.example) and is
-    skipped without one. Each run fetches only what's new, up to a request budget, so the first fill spreads over syncs."""
+    """Hearings, insider purchases, PAC gifts, lobbying and contract awards for context flags. Hearings, insiders and PAC
+    gifts need a free key or contact (.env.example) and are skipped without one; lobbying and contracts need none. Each run fetches only what's new, up to a request budget, so the first fill spreads over syncs."""
     out = {}
     since = backfill_from()
     steps = (
@@ -318,6 +319,8 @@ def outside_data(c) -> dict:
         ("insiders", insiders.sync, lambda: PoliteSession(min_interval=0.15, user_agent=insiders.user_agent() or ""),
          "INSIDERS_PER_SYNC", 3000),
         ("donors", donors.sync, lambda: PoliteSession(min_interval=4), "FEC_PER_SYNC", 600),
+        ("lobbying", lobbying.sync, lambda: PoliteSession(min_interval=4.5), "LDA_PER_SYNC", 300),
+        ("contracts", contracts.sync, lambda: PoliteSession(min_interval=1), "CONTRACTS_PER_SYNC", 400),
     )
     for name, fn, session, env, default in steps:
         try:

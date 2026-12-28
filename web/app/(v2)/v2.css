@@ -213,3 +213,8 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v2 .v-flow__bar i.buy { left: 50%; background: var(--gold); }
 .v2 .v-flow__bar i.sell { right: 50%; background: var(--down); }
 .v2 .v-flow__ret { text-align: right; font-family: var(--mono); }
+/* Quarterly bars (lobbying, contracts) on stock pages. */
+.v2 .v-qbars { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; height: 110px; align-items: end; }
+.v2 .v-qbars > div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
+.v2 .v-qbars i { display: block; width: 100%; max-width: 28px; background: var(--gold); border-radius: 4px 4px 0 0; opacity: 0.85; }
+.v2 .v-qbars small { font-size: 10px; color: var(--sec); white-space: nowrap; }

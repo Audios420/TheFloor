@@ -8,6 +8,9 @@ export const FLAG_LABEL: Record<string, string> = {
   before_hearing: "Before a hearing",
   insider_buy: "Insiders bought too",
   donor: "Company PAC donor",
+  before_earnings: "Before earnings",
+  lobby_rise: "Lobbying jumped",
+  contract_rise: "Contracts rose after",
 };
 
 /** What each flag can't show, for the note under a list of flagged trades. */
@@ -16,6 +19,9 @@ export const FLAG_CAVEAT: Record<string, string> = {
   before_hearing: "Before a hearing uses today's committee seats, and hearings are usually announced a week or more ahead.",
   insider_buy: "Insiders bought too counts open-market purchases only; insiders buy for their own reasons.",
   donor: "Company PAC donor shows a relationship, not a motive: big company PACs give to hundreds of members.",
+  before_earnings: "Before earnings shows timing only: earnings dates are public, and about one trade in thirteen lands in the week before one by chance.",
+  lobby_rise: "Lobbying jumped matches companies by name, and lobbying is routine for big companies.",
+  contract_rise: "Contracts rose after matches companies by name, and contract news often comes out before an award posts.",
 };
 
 const cycle = (c: number) => `${c - 1}–${String(c).slice(2)}`;
@@ -44,6 +50,14 @@ export function flagText(f: TradeFlag): string {
       const cycles = (d.cycles || []).map(cycle).join(" and ");
       return `${titleCase(String(d.pac || "The company's PAC"))} gave their campaign ${shortMoney(d.total)} in ${cycles}.`;
     }
+    case "before_earnings":
+      return `Traded ${d.days} day${d.days === 1 ? "" : "s"} before the company reported results on ${day(d.earnings_date)}.`;
+    case "lobby_rise": {
+      const issues = (d.issues || []).length ? ` Issues named: ${(d.issues || []).join(", ")}.` : "";
+      return `The company reported ${shortMoney(d.amount)} of lobbying in ${d.quarter}, up from about ${shortMoney(d.prior)} a quarter before.${issues}`;
+    }
+    case "contract_rise":
+      return `Federal contract awards to the company came to ${shortMoney(d.after)} from ${day(d.from)} to ${day(d.to)}, up from ${shortMoney(d.before)} in the six months before.`;
     default:
       return FLAG_LABEL[f.kind] || f.kind;
   }
