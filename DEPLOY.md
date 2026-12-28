@@ -7,8 +7,7 @@ the web app and a small HTTPS proxy (Caddy). To put it on a new VPS you need:
 
 1. A fresh Ubuntu 22.04 or 24.04 server with root access, at least 2 GB of RAM (4 GB is better) and 20 GB of disk.
 2. A domain or subdomain, such as `floor.example.com`, whose DNS you can edit.
-3. Read access to the private GitHub repo `Audios420/TheFloor`. The repo owner adds a read-only **deploy key**
-   from the server (step 3). Nobody needs to be added to the repo.
+3. Nothing from GitHub: the repo `Audios420/TheFloor` is public, so the server clones it over HTTPS.
 4. Optional extras: a free api.data.gov key, and a name and email for the SEC's request header. Without them the
    site still works, but it shows fewer context flags.
 
@@ -71,35 +70,17 @@ ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable
 
 **Check:** `ufw status` lists 22, 80 and 443 as ALLOW. If the provider also has a firewall in its control panel, ports 80 and 443 must be open there too.
 
-### Step 3. Get the code (private repo, read-only deploy key)
+### Step 3. Get the code
 
-Create a key that is used only for this repo:
-
-```bash
-ssh-keygen -t ed25519 -N "" -C "thefloor-deploy@$(hostname)" -f /root/.ssh/thefloor_deploy
-cat >> /root/.ssh/config <<'EOF'
-Host github-thefloor
-  HostName github.com
-  User git
-  IdentityFile /root/.ssh/thefloor_deploy
-  IdentitiesOnly yes
-EOF
-chmod 600 /root/.ssh/config
-ssh-keyscan github.com >> /root/.ssh/known_hosts 2>/dev/null
-cat /root/.ssh/thefloor_deploy.pub
-```
-
-**Ask the person:** send the repo owner the one line that `cat` printed, starting with `ssh-ed25519`. It's a public key,
-so it's safe to share. The owner adds it on GitHub under **Audios420/TheFloor → Settings → Deploy keys → Add deploy key**,
-with a title such as "VPS" and **Allow write access left unticked**. Wait until they say it's added.
+The repo is public, so no key or GitHub account is needed:
 
 ```bash
-git clone git@github-thefloor:Audios420/TheFloor.git /root/floor-report
+git clone https://github.com/Audios420/TheFloor.git /root/floor-report
 cd /root/floor-report && git log -1 --oneline
 ```
 
 **Check:** the clone finishes and `git log` prints one commit.
-**If it fails:** "Permission denied (publickey)" means the key isn't added yet, or was added to another repo. Run `ssh -T git@github-thefloor` to test. It should say "successfully authenticated".
+**If it fails:** run `curl -sI https://github.com | head -1`. If that fails too, the server has no outside internet or DNS yet, so fix that first.
 
 ### Step 4. Point the domain at the server
 
@@ -227,8 +208,7 @@ Caddy keeps running across updates because `COMPOSE_PROFILES=standalone` is in `
 
 **Check:** `systemctl list-timers thefloor-autodeploy` shows a next run, and
 `systemctl start thefloor-autodeploy && journalctl -u thefloor-autodeploy -n 20 --no-pager` ends without an error.
-**If it fails:** "Permission denied (publickey)" means auto-deploy runs as root and needs the root SSH config from step 3.
-"Files were edited directly on the server" means you should run `git status` and `git checkout -- <file>` to discard those edits.
+**If it fails:** "Files were edited directly on the server" means you should run `git status` and `git checkout -- <file>` to discard those edits.
 
 To update by hand at any time:
 
