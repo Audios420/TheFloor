@@ -9,6 +9,8 @@
   background: radial-gradient(120% 60% at 50% -10%, rgba(27, 43, 90, 0.55), rgba(27, 43, 90, 0) 70%) fixed, var(--bg);
   -webkit-font-smoothing: antialiased;
 }
+/* The classic screens lock page scrolling on html and body (mockup.css); v2 pages scroll normally. */
+html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-behavior: auto; background: #070A12; }
 .v2 a { color: inherit; text-decoration: none; }
 .v2 button { font: inherit; color: inherit; cursor: pointer; }
 .v2 :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 8px; }
