@@ -284,6 +284,12 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     trade within 30 days of the cluster's own buys, not just the same ticker. Each sync also folds filers kept unmatched
     (no bioguide) into their member record when the name fits without titles ("Lucia Kay Ms McBath" is Lucy McBath),
     moving trades, filings, follows and the rest; `/api/status` reports how many filers are still unmatched.
+37. **Market calendar and old trades** (2026-12-28, branch `claude/market-calendar`). `web/lib/quotes.ts` now knows NYSE
+    holidays and 1 PM early closes (2026 to 2029, from nyse.com), so on a weekday holiday the stock page says the market
+    is closed and paper orders fill at the last close; on an early close the price is the 1 PM close. Trades from before
+    the stored price history (it starts Dec 2023) no longer take the first stored close as their entry, which gave every
+    old trade in a stock the same "% since trade" (NVDA +204.67%, ZTS -50.73%): an entry must be within a week of the
+    date (`analytics.MAX_ENTRY_GAP_DAYS`), in stored returns, portfolio simulations, leaderboard figures and track records.
 
 ## Server status (2026-12-27)
 

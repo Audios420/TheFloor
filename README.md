@@ -34,7 +34,7 @@ STOCK Act. It's for one person, sits behind one login, and costs $0 to run: no p
 
 ### Estimates (all labeled "estimates from disclosed ranges")
 
-- **% since trade:** price change from the first close on/after the trade date to the latest close.
+- **% since trade:** price change from the first close on/after the trade date to the latest close. That close has to be within a week of the date, so a trade from before the stored price history (Dec 2023) shows no figure and is left out of portfolios, leaderboard returns and track records.
 - **Member est. return vs S&P 500:** a simulated portfolio. Each disclosed buy adds (range midpoint ÷ price) shares on the trade date. Each sell removes the same dollar amount, capped at what the simulation holds. Its time-weighted return over 1M/3M/1Y/All is compared with SPY over the same days.
 - **Paper mirror:** the same simulation, but each trade is copied on its **disclosure date** (the earliest you could have copied it), from a start date and virtual amount you choose. It's shown next to the member's own return from trade dates.
 
