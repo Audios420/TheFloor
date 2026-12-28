@@ -18,7 +18,7 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 
-from .analytics import DATA_START, load_prices
+from .analytics import DATA_START, entry_index, load_prices
 from .prices import BENCHMARK
 
 HORIZONS = (30, 90, 180)
@@ -46,9 +46,9 @@ def excess_returns(buys: list[dict], prices: pd.DataFrame, horizon: int) -> list
         end = pd.Timestamp(d + timedelta(days=horizon))
         if end > last:
             continue
-        i0 = int(cal.searchsorted(pd.Timestamp(d)))
+        i0 = entry_index(cal, d)
         i1 = int(cal.searchsorted(end, side="right")) - 1
-        if i0 >= len(cal) or i1 <= i0:
+        if i0 is None or i1 <= i0:
             continue
         col = cols.get(tk)
         if col is None:

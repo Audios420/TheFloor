@@ -42,6 +42,52 @@ const YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/";
 const SIP_DELAY_MS = 15 * 60 * 1000 + 30 * 1000; // the free full-market feed needs an end at least 15 minutes back
 const STALE_IEX_MS = 30 * 60 * 1000;
 
+// ---- NYSE calendar ---------------------------------------------------------------------------------------------
+//
+// Market holidays and early closes, so a weekday holiday reads as closed. 2027 to 2029 are from the exchange's own
+// page (nyse.com, "Holidays & Trading Hours"), read Dec 27, 2026. That page no longer lists 2026, so the 2026 dates
+// are the ones NYSE published for that year; none is left after Dec 28, 2026. Add the next year when NYSE publishes
+// it (it lists three years ahead). Past the last listed year the site falls back to weekdays only.
+
+/** Days the market is closed (New York dates). */
+export const HOLIDAYS = new Set([
+  // 2026
+  "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25", "2026-06-19", "2026-07-03", "2026-09-07",
+  "2026-11-26", "2026-12-25",
+  // 2027 (New Year's Day Fri Jan 1; Juneteenth observed Fri Jun 18; Independence Day observed Mon Jul 5; Christmas observed Fri Dec 24)
+  "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18", "2027-07-05", "2027-09-06",
+  "2027-11-25", "2027-12-24",
+  // 2028 (no New Year's Day holiday: Jan 1 is a Saturday)
+  "2028-01-17", "2028-02-21", "2028-04-14", "2028-05-29", "2028-06-19", "2028-07-04", "2028-09-04", "2028-11-23",
+  "2028-12-25",
+  // 2029
+  "2029-01-01", "2029-01-15", "2029-02-19", "2029-03-30", "2029-05-28", "2029-06-19", "2029-07-04", "2029-09-03",
+  "2029-11-22", "2029-12-25",
+]);
+
+/** Days the market closes early, at 1:00 PM New York time; the late sessions end at 5:00 PM. */
+export const EARLY_CLOSES = new Set([
+  "2026-11-27", "2026-12-24",
+  "2027-11-26",
+  "2028-07-03", "2028-11-24",
+  "2029-07-03", "2029-11-23", "2029-12-24",
+]);
+
+/** The last year this calendar covers. */
+export const LAST_YEAR = 2029;
+
+const MIN = (h: number, m = 0) => h * 60 + m;
+
+/**
+ * The market's hours on a New York date, in minutes after midnight, or null when it's closed all day (weekend or
+ * holiday). dow is the weekday, 0 = Sunday.
+ */
+export function hoursOn(date: string, dow: number): { open: number; close: number; pre: number; after: number } | null {
+  if (dow === 0 || dow === 6 || HOLIDAYS.has(date)) return null;
+  const early = EARLY_CLOSES.has(date);
+  return { pre: MIN(4), open: MIN(9, 30), close: early ? MIN(13) : MIN(16), after: early ? MIN(17) : MIN(20) };
+}
+
 // ---- New York time ---------------------------------------------------------------------------------------------
 
 const nyFmt = new Intl.DateTimeFormat("en-US", {
@@ -56,22 +102,22 @@ export function nyParts(t: Date | string): { date: string; dow: number; min: num
   return { date: `${p.year}-${p.month}-${p.day}`, dow, min: Number(p.hour) * 60 + Number(p.minute) };
 }
 
-const OPEN = 9 * 60 + 30, CLOSE = 16 * 60, PRE = 4 * 60, AFTER = 20 * 60;
-
-/** The session a moment falls in, by the clock only (market holidays aren't known here). */
+/** The session a moment falls in, by the clock and the NYSE calendar (holidays and 1 PM early closes, lib/marketCalendar.ts). */
 export function sessionAt(t: Date | string): Session {
-  const { dow, min } = nyParts(t);
-  if (dow === 0 || dow === 6) return "closed";
-  if (min >= OPEN && min < CLOSE) return "regular";
-  if (min >= PRE && min < OPEN) return "pre";
-  if (min >= CLOSE && min < AFTER) return "after";
+  const { date, dow, min } = nyParts(t);
+  const h = hoursOn(date, dow);
+  if (!h) return "closed";
+  if (min >= h.open && min < h.close) return "regular";
+  if (min >= h.pre && min < h.open) return "pre";
+  if (min >= h.close && min < h.after) return "after";
   return "closed";
 }
 
-/** True for a bar that starts inside the regular session (9:30 to 16:00 New York). */
+/** True for a bar that starts inside the regular session (9:30 to 16:00 New York, or to 13:00 on an early close). */
 export function inRegular(t: string): boolean {
-  const { dow, min } = nyParts(t);
-  return dow > 0 && dow < 6 && min >= OPEN && min < CLOSE;
+  const { date, dow, min } = nyParts(t);
+  const h = hoursOn(date, dow);
+  return !!h && min >= h.open && min < h.close;
 }
 
 // ---- Shaping ---------------------------------------------------------------------------------------------------
@@ -108,10 +154,11 @@ export function shape(ticker: string, range: Range, source: Source, all: Bar[], 
   };
 }
 
-/** A bar's timestamp is its start; the price it shows is as of its end, capped at the 4 PM close. */
+/** A bar's timestamp is its start; the price it shows is as of its end, capped at the close (4 PM, or 1 PM early). */
 export function barEnd(start: string, stepMin: number): string {
   let end = Date.parse(start) + stepMin * 60 * 1000;
-  const over = nyParts(new Date(end)).min - CLOSE;
+  const p = nyParts(new Date(start));
+  const over = nyParts(new Date(end)).min - (hoursOn(p.date, p.dow)?.close ?? 16 * 60);
   if (over > 0) end -= over * 60 * 1000;
   return new Date(end).toISOString();
 }

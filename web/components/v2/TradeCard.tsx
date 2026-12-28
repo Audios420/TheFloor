@@ -74,6 +74,9 @@ export default function TradeCard({ t, hideMember }: { t: V2Trade; hideMember?: 
         {t.owner && OWNER_LABEL[t.owner] && <span className="v-chip v-chip--plain">{OWNER_LABEL[t.owner]}</span>}
         {t.source === "ocr" && <span className="v-chip v-chip--plain" title="Read from a scanned paper filing; may contain reading errors">Scanned</span>}
         {chips.map((r) => <span key={r} className={`v-chip${r === "ran_up" ? " v-chip--warn" : ""}`}>{REASON_LABEL[r] || r}</span>)}
+        {t.ticker && !t.option_kind && (t.type === "buy" || t.type === "sell") && (
+          <Link href={`/s/${t.ticker}?paper=${t.type}&from=${t.id}`} className="v-chip v-chip--copy" title="Open a paper order for the same stock">Copy trade</Link>
+        )}
         <span className={`v-trade__meta${lag.late ? " down" : ""}`}>Disclosed {day(t.disclosure_date)} · {lag.text.replace("Filed after", "filed in").replace("Filed", "filed")}</span>
       </div>
       {(t.flags || []).map((f) => (

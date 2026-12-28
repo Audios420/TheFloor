@@ -27,6 +27,21 @@ DATA_START = date(2024, 1, 1)
 LATE_DAYS = 45
 
 
+# A trade enters at the first close on or after its date, but only if that close is within a week of it. A trade from
+# before the stored price history (prices.HISTORY_START) would otherwise enter at the first stored close, months or
+# years late, and every old trade in a stock would show the same return.
+MAX_ENTRY_GAP_DAYS = 7
+
+
+def entry_index(cal: pd.DatetimeIndex, d) -> int | None:
+    """Index of the first trading day on or after d, or None when there's none within MAX_ENTRY_GAP_DAYS."""
+    ts = pd.Timestamp(d)
+    i = int(cal.searchsorted(ts))
+    if i >= len(cal) or cal[i] - ts > pd.Timedelta(days=MAX_ENTRY_GAP_DAYS):
+        return None
+    return i
+
+
 def mid(low, high) -> float:
     if low is None:
         return 0.0
@@ -79,8 +94,8 @@ def simulate(trades: list[dict], prices: pd.DataFrame, entry: str = "trade_date"
             continue
         if t.get("option_kind"):
             continue  # options aren't shares: a bought put is a bet against the stock, and notional isn't value
-        i = int(cal.searchsorted(pd.Timestamp(d)))
-        if i >= n:
+        i = entry_index(cal, d)
+        if i is None:
             continue
         events.setdefault(i, []).append(t)
     k = len(cols)
@@ -198,8 +213,8 @@ def price_change(prices: pd.DataFrame, ticker: str | None, d: date | None) -> fl
     if prices.empty or not ticker or ticker not in prices or d is None:
         return None
     col = prices[ticker]
-    i = int(prices.index.searchsorted(pd.Timestamp(d)))
-    if i >= len(col):
+    i = entry_index(prices.index, d)
+    if i is None:
         return None
     p0, p1 = col.iloc[i], col.iloc[-1]
     if pd.isna(p0) or pd.isna(p1) or not p0:

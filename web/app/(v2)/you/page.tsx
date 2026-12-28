@@ -1,12 +1,11 @@
 "use client";
 import Link from "next/link";
 import SyncNow from "@/components/v2/SyncNow";
-import { ChangePassword, Delivery, NewPortfolio, Users } from "@/components/v2/Settings";
+import { ChangePassword, Delivery, Users } from "@/components/v2/Settings";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { forget, useData } from "@/components/v2/data";
 import { ErrorLine, Footer, Section, Skeleton } from "@/components/v2/ui";
-import { money, pct } from "@/lib/format";
 
 interface Alerts {
   follows: { id: number; slug: string; full_name: string; party: string | null; state: string | null; chamber: string; bell: boolean }[];
@@ -17,7 +16,6 @@ interface Alerts {
   settings: { in_app: boolean; email: boolean } | null;
   smtp: boolean;
 }
-interface Portfolio { id: number; amount: number; start_date: string; active: boolean; slug: string; full_name: string; sim: { value: number; ret: number; member_ret: number; spy_ret: number | null; copied: number } | null }
 
 const RULES: [string, string, string][] = [
   ["high_score", "High Floor Score", "A buy scores at or above your level (beta score)"],
@@ -35,7 +33,8 @@ const LEVELS = [60, 70, 80, 90];
 
 export default function YouPage() {
   const a = useData<Alerts>("/api/alerts");
-  const p = useData<{ portfolios: Portfolio[] }>("/api/portfolios");
+  const p = useData<{ portfolios: unknown[] }>("/api/portfolios");
+  const pa = useData<{ accounts: unknown[] }>("/api/paper");
   const me = useData<{ username: string; owner: boolean }>("/api/me");
   const [busy, setBusy] = useState(false);
   const markRead = async () => { setBusy(true); try { await api("/api/notifications", { method: "POST" }); forget("/api/alerts"); a.reload(); } finally { setBusy(false); } };
@@ -45,11 +44,6 @@ export default function YouPage() {
   const refresh = () => { forget("/api/alerts"); forget("/api/watchlist"); a.reload(); };
   const follow = async (member_id: number, json: { follow: boolean; bell?: boolean }) => { await api("/api/follows", { json: { member_id, ...json } }); refresh(); };
   const watch = async (ticker: string, json: { enabled?: boolean; remove?: boolean }) => { await api("/api/watches", { json: { ticker, ...json } }); refresh(); };
-  const pause = async (x: Portfolio) => { await api(`/api/portfolios/${x.id}`, { method: "PATCH", json: { active: !x.active } }); forget("/api/portfolios"); p.reload(); };
-  const drop = async (x: Portfolio) => {
-    if (!window.confirm(`Delete the paper portfolio copying ${x.full_name}?`)) return;
-    await api(`/api/portfolios/${x.id}`, { method: "DELETE" }); forget("/api/portfolios"); p.reload();
-  };
   const signOut = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
   return (
     <>
@@ -97,23 +91,12 @@ export default function YouPage() {
         <p className="v-note" style={{ margin: "10px 20px 0" }}>Flags mark timing worth a look, not proof of inside knowledge.</p>
         {a.data && <div style={{ marginTop: 12 }}><Delivery settings={a.data.settings} smtp={a.data.smtp} onChange={refresh} /></div>}
       </Section>
-      <Section title="Paper portfolios">
-        <div className="v-list">
-          {!p.data ? <Skeleton n={1} h={70} /> : p.data.portfolios.length ? p.data.portfolios.map((x) => (
-            <div key={x.id} className="v-card v-li v-li--stack">
-              <Link href={`/m/${x.slug}`} className="v-li__row">
-                <div className="v-li__main"><b>Copying {x.full_name}</b><small>{money(x.amount)} from {x.start_date}{x.active ? "" : " · paused"}{x.sim ? ` · them ${pct(x.sim.member_ret)} · S&P ${pct(x.sim.spy_ret)}` : ""}</small></div>
-                <div className="v-li__end">{x.sim ? <><b className={x.sim.ret >= 0 ? "up" : "down"}>{pct(x.sim.ret)}</b>{money(x.sim.value)}</> : "–"}</div>
-              </Link>
-              <div className="v-li__acts">
-                <button type="button" className="v-btn" onClick={() => pause(x)}>{x.active ? "Pause" : "Resume"}</button>
-                <button type="button" className="v-btn" onClick={() => drop(x)}>Delete</button>
-              </div>
-            </div>
-          )) : <p className="v-empty">No paper portfolios yet.</p>}
-          <NewPortfolio onDone={() => { forget("/api/portfolios"); p.reload(); }} />
-        </div>
-        <p className="v-note" style={{ margin: "10px 20px 0" }}>Pausing stops copying new trades and keeps what the portfolio already holds.</p>
+      <Section title="Paper trading">
+        <Link href="/paper" className="v-card v-li">
+          <div className="v-li__main"><b>Your paper accounts and member portfolios</b>
+            <small>{pa.data ? `${pa.data.accounts.length} ${pa.data.accounts.length === 1 ? "account" : "accounts"}` : "Accounts"}{p.data ? ` · copying ${p.data.portfolios.length} ${p.data.portfolios.length === 1 ? "member" : "members"}` : ""} · pretend money</small></div>
+          <div className="v-li__end">›</div>
+        </Link>
       </Section>
       <Section title="Following">
         <div className="v-list">
@@ -146,7 +129,7 @@ export default function YouPage() {
           <button type="button" className="v-card v-li" onClick={signOut} style={{ textAlign: "left", width: "100%" }}><div className="v-li__main"><b>Sign out</b></div></button>
         </div>
       </Section>
-      <Footer note="Portfolio figures are estimates from disclosed ranges, entering each trade on its disclosure date." />
+      <Footer />
     </>
   );
 }

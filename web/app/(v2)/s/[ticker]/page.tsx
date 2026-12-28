@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import CandleChart, { type Candle, type CandleDot } from "@/components/v2/CandleChart";
+import PaperTrade from "@/components/v2/PaperTrade";
 import { optionLabel, shortDated } from "@/components/v2/TradeCard";
 import { forget, useData } from "@/components/v2/data";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
@@ -228,6 +229,7 @@ export default function StockPage() {
             </div>
             <p className="v-note">{range === 1 ? "5-minute candles for the latest trading day, 9:30 AM to 4 PM New York time." : range === 7 ? "30-minute candles for the last five trading days, regular hours only." : "Daily candles from the day's open, high, low and close."}{prices.some((p) => p.volume) ? " Volume is below." : ""}{intraday && liveData?.volume_note ? " " + liveData.volume_note : ""} Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : ""}</p>
           </div>
+          <PaperTrade ticker={s.ticker} />
           {!!s.financials?.length && <Financials rows={s.financials} />}
           {s.calls && <CallsPanel calls={s.calls} />}
           <div className="v-tiles">
