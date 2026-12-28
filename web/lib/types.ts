@@ -1,3 +1,5 @@
+import type { OwnRow, RecordRow, TradeCounts } from "./v2/trackCore";
+
 export type Party = "D" | "R" | "I" | null;
 export type Chamber = "House" | "Senate";
 
@@ -70,12 +72,16 @@ export interface MemberDetail extends MemberLite {
   in_office: boolean;
   bioguide: string | null;
   committees: { id: string; name: string; role: string | null; sectors: string[] }[];
-  family?: { owner: string; trades: number; volume: number | null; measured: number; vs_spy: number | null; latest: string | null }[];
+  family?: { owner: string; trades: number; buys?: number; stock_buys?: number; volume: number | null; measured: number; vs_spy: number | null; latest: string | null }[];
   flagged?: any[];
   following: boolean;
   bell: boolean;
   /** How their stock buys did when copied on the disclosure date, per horizon (days). */
-  track: { horizon: number; n: number; hits: number; mean_excess: number | null; shrunk: number | null }[];
+  track: (RecordRow & { shrunk: number | null })[];
+  /** How the same buys did for the member, counted from the day they bought. Shown apart, and never part of the grade. */
+  own: OwnRow[];
+  /** All their trades by kind, for saying why something can't be measured. */
+  counts: TradeCounts;
   profile: Profile | null;
   profile_error?: string;
 }

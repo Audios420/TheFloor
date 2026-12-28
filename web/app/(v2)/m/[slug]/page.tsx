@@ -12,10 +12,13 @@ import { ErrorLine, Footer, Seg, Skeleton, partyName } from "@/components/v2/ui"
 import type { MemberDetail } from "@/lib/types";
 import { day, pct, shortMoney, shortRange } from "@/lib/format";
 import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
+import { accountGap, boxDue, dueDay, gradeGap, isDue, leftOut, neverReason, portfolioGap, todayIso, waitingNote } from "@/lib/v2/trackCore";
 import { FLAG_CAVEAT, FLAGS_NOTE, OWNER_LABEL } from "@/components/v2/flags";
 
 type P = "1M" | "3M" | "1Y" | "All";
 const PAST: Record<string, string> = { buy: "Bought", sell: "Sold", exchange: "Exchanged" };
+const pts = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}`;
+const tone = (v: number | null) => (v === null || Math.abs(v) < 0.05 ? undefined : v > 0 ? "up" : "down");
 const WHOSE: Record<string, string> = { Self: "Their own", Spouse: "Spouse", Joint: "Joint", Dependent: "Child" };
 
 export default function MemberPage() {
@@ -37,6 +40,13 @@ export default function MemberPage() {
   const g = grade(t90?.shrunk ?? null, ranked);
   const prof = m?.profile;
   const series = prof?.chart?.[period];
+  const today = todayIso();
+  const gap = m ? gradeGap(m.counts, t90, today) : null;
+  const waitDay = gap?.due && !gap.measured && !isDue(gap.due, today) ? dueDay(gap.due).split(" ") : null;
+  const never = m ? neverReason(m.counts, m.track[0], "public") : null;
+  const ownNever = m ? neverReason(m.counts, m.own[0], "bought") : null;
+  const own90 = m?.own.find((o) => o.horizon === 90);
+  const noEstimate = !!prof && prof.ret[period] === null;
   const norm = (arr: number[]) => (arr.length ? arr.map((v) => (v / arr[0] - 1) * 100) : arr);
 
   return (
@@ -56,30 +66,63 @@ export default function MemberPage() {
           </div>
 
           <div className="v-gradecard">
-            <ScoreRing score={ranked ? Math.max(5, Math.min(100, 50 + (t90!.shrunk ?? 0) * 10)) : 0} label={g} size={96} title={`Grade ${g}`} />
+            {ranked ? <ScoreRing score={Math.max(5, Math.min(100, 50 + (t90!.shrunk ?? 0) * 10))} label={g} size={96} title={`Grade ${g}`} />
+              : gap?.measured ? <ScoreRing score={gap.measured * 10} label={`${gap.measured}/10`} size={96} title={`${gap.measured} of the 10 measured buys a grade needs`} />
+              : waitDay ? <ScoreRing score={0} small={waitDay[0]} label={waitDay[1]} size={96} title={`First result due ${waitDay.join(" ")}`} /> : null}
             <div>
               <p className="v-eyebrow" style={{ fontSize: 10 }}>If you copied their buys</p>
               {t90 && t90.n > 0 ? (
                 <>
-                  <h3>Beat the S&amp;P 500 on {Math.round((100 * t90.hits) / t90.n)}% of {t90.n} buys</h3>
-                  <p>{t90.mean_excess === null ? "" : `${t90.mean_excess > 0 ? "+" : ""}${t90.mean_excess.toFixed(1)} points on average, 90 days after each disclosure.`}{ranked ? "" : " Fewer than 10 measured buys, so no grade yet."}</p>
+                  <h3>Beat the S&amp;P 500 on {Math.round((100 * t90.hits) / t90.n)}% of {t90.n} {t90.n === 1 ? "buy" : "buys"}</h3>
+                  <p>{t90.mean_excess === null ? "" : `${pts(t90.mean_excess)} points on average, 90 days after each disclosure.`}{gap ? ` ${gap.text}` : ""}</p>
                 </>
-              ) : <><h3>No measured buys yet</h3><p>Buys are measured 90 days after they are disclosed.</p></>}
+              ) : gap && <><h3>{gap.title}</h3><p>{gap.text}</p></>}
             </div>
           </div>
 
-          {m.track.length > 0 && (
+          {/* When none of their buys can ever be measured, the card above has said why; a second box would only repeat it. */}
+          {!never && (
             <div className="v-card v-panel">
               <div className="v-panel__head"><h3>Copied on disclosure</h3></div>
               <div className="v-horizons" style={{ marginTop: 0 }}>
-                {m.track.map((t) => (
-                  <div key={t.horizon}>
-                    <b className={(t.mean_excess ?? 0) >= 0 ? "up" : "down"}>{t.mean_excess === null ? "–" : (t.mean_excess > 0 ? "+" : "") + t.mean_excess.toFixed(1)}</b>
-                    <small>{t.horizon} days · {t.n ? Math.round((100 * t.hits) / t.n) : 0}% of {t.n}</small>
-                  </div>
-                ))}
+                {m.track.map((t) => {
+                  const due = t.n ? null : boxDue(t, today);
+                  return due ? (
+                    <div key={t.horizon} className="is-due"><b>{due.big}</b><small>{t.horizon} days<br />{due.small}</small></div>
+                  ) : (
+                    <div key={t.horizon}><b className={tone(t.mean_excess)}>{t.mean_excess === null ? "" : pts(t.mean_excess)}</b><small>{t.horizon} days<br />{Math.round((100 * t.hits) / t.n)}% of {t.n.toLocaleString("en-US")}</small></div>
+                  );
+                })}
               </div>
-              <p className="v-note">Average points ahead of (or behind) the S&amp;P 500, and how often each buy beat it.</p>
+              {waitingNote(m.track) && <p className="v-note">{waitingNote(m.track)}</p>}
+              {m.track.some((t) => t.n > 0) && <p className="v-note">Average points ahead of (or behind) the S&amp;P 500, and how often each buy beat it.</p>}
+            </div>
+          )}
+
+          {!(never && ownNever) && (
+            <div className="v-card v-panel">
+              <div className="v-panel__head"><h3>From the day they bought</h3></div>
+              {ownNever ? <p className="v-muted">{ownNever}</p> : (
+                <>
+                  <div className="v-own">
+                    {m.own.map((o) => {
+                      const due = o.n ? null : boxDue(o, today);
+                      return (
+                        <div key={o.horizon} className="v-own__row">
+                          <span className="v-own__days">{o.horizon} days</span>
+                          {due ? <><small>{due.small === "first result" ? "First result due" : due.small === "due any day" ? "Due any day" : "No buys to measure"}</small><b className="is-due">{due.big}</b></> : (
+                            <>
+                              <small>Their buys {pct(o.mean_stock)}<br />S&amp;P 500 {pct(o.mean_spy)}<br />Beat it on {Math.round((100 * o.hits) / o.n)}% of {o.n.toLocaleString("en-US")} {o.n === 1 ? "buy" : "buys"}</small>
+                              <b className={tone(o.mean_excess)}>{o.mean_excess === null ? "" : pts(o.mean_excess)}<i>pts</i></b>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="v-note">What their stock buys did over that many days, on average, if they kept them. You couldn&apos;t have copied this, because the trades weren&apos;t public yet, so it never counts toward the grade.{leftOut(own90) ? ` ${leftOut(own90)}` : ""}</p>
+                </>
+              )}
             </div>
           )}
 
@@ -88,7 +131,7 @@ export default function MemberPage() {
               <h3>Their portfolio</h3>
               <Seg label="Period" value={period} onChange={setPeriod} options={(["1M", "3M", "1Y", "All"] as P[]).map((v) => ({ v, label: v }))} />
             </div>
-            {prof && series ? (
+            {prof && noEstimate ? <p className="v-muted">{portfolioGap(m.counts, m.own[0], period, prof.ret.All !== null)}</p> : prof && series ? (
               <>
                 <LineChart a={norm(series.m)} b={norm(series.s)} dates={series.d} unit="pct" aName="Portfolio" bName="S&P 500" label={`Estimated portfolio against the S&P 500, ${period}`} />
                 <div className="v-keys">
@@ -102,9 +145,9 @@ export default function MemberPage() {
 
           {prof && (
             <div className="v-tiles">
-              <div className="v-card v-tile"><b>{prof.est_low !== null ? `${shortMoney(prof.est_low)}–${shortMoney(prof.est_high)}` : "–"}</b><small>Est. portfolio</small></div>
+              <div className="v-card v-tile">{prof.est_low !== null ? <b>{shortMoney(prof.est_low)}–{shortMoney(prof.est_high)}</b> : <b className="is-word">{prof.ret.All !== null ? "All sold" : "No estimate"}</b>}<small>Est. portfolio</small></div>
               <div className="v-card v-tile"><b>{prof.trades_12m}</b><small>Trades in 12 months</small></div>
-              <div className="v-card v-tile"><b>{prof.avg_lag !== null ? `${Math.round(prof.avg_lag)} days` : "–"}</b><small>Average filing lag</small></div>
+              <div className="v-card v-tile">{prof.avg_lag !== null ? <b>{Math.round(prof.avg_lag)} {Math.round(prof.avg_lag) === 1 ? "day" : "days"}</b> : <b className="is-word">{prof.trades_12m ? "Not dated" : "No trades"}</b>}<small>Average filing lag{prof.avg_lag === null && !prof.trades_12m ? ", 12 months" : ""}</small></div>
               <div className="v-card v-tile"><b className={prof.late_12m ? "down" : undefined}>{prof.late_12m}</b><small>Late filings in 12 months</small></div>
             </div>
           )}
@@ -123,12 +166,12 @@ export default function MemberPage() {
                     <small className="v-muted">
                       {f.volume ? `About ${shortMoney(f.volume)}` : "Amount unknown"}
                       {f.measured > 0 && f.vs_spy !== null
-                        ? <> · <b className={f.vs_spy >= 0 ? "up" : "down"}>{f.vs_spy > 0 ? "+" : ""}{f.vs_spy.toFixed(1)} points</b> vs the S&amp;P 500 on {f.measured} buy{f.measured === 1 ? "" : "s"}</>
-                        : " · no measured buys yet"}
+                        ? <> · <b className={f.vs_spy >= 0 ? "up" : "down"}>{f.vs_spy > 0 ? "+" : ""}{f.vs_spy.toFixed(1)} points</b> vs the S&amp;P 500 so far on {f.measured} buy{f.measured === 1 ? "" : "s"}</>
+                        : ` · ${accountGap(f)}`}
                     </small>
                   </div>
                 ))}
-                <p className="v-note">The STOCK Act covers a spouse&apos;s and dependent children&apos;s trades too. A filing doesn&apos;t say who made the decision. Points ahead of the S&amp;P 500 are measured from each disclosure date.</p>
+                <p className="v-note">The STOCK Act covers a spouse&apos;s and dependent children&apos;s trades too. A filing doesn&apos;t say who made the decision. Points ahead of the S&amp;P 500 run from each disclosure date to the latest price.</p>
                 {m.family.some((f) => f.owner !== "Self") && <Link className="v-note" style={{ display: "block", color: "var(--gold)" }} href={`/trades?f=family&q=${encodeURIComponent(m.full_name)}`}>See their spouse and family trades ›</Link>}
               </div>
             );
@@ -149,7 +192,7 @@ export default function MemberPage() {
               {prof.holdings.slice(0, 6).map((hh) => (
                 <Link key={hh.ticker} href={`/s/${hh.ticker}`} style={{ display: "block", padding: "8px 0" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                    <span><span className="v-tick">{hh.ticker}</span> <small className="v-muted">{hh.name}</small></span><b>{hh.pct.toFixed(0)}%</b>
+                    <span><span className="v-tick">{hh.ticker}</span> <small className="v-muted">{hh.name}</small></span><b>{hh.pct > 0 && hh.pct < 0.5 ? "<1" : hh.pct.toFixed(0)}%</b>
                   </div>
                   <div className="v-bar"><i style={{ width: `${Math.min(100, hh.pct)}%` }} /></div>
                 </Link>

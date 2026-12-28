@@ -5,12 +5,14 @@ import { api } from "@/lib/api";
 import { useData } from "@/components/v2/data";
 import { ErrorLine, Footer, Seg, Skeleton } from "@/components/v2/ui";
 import { pct, shortMoney } from "@/lib/format";
+import { dueDay, isDue, todayIso } from "@/lib/v2/trackCore";
 import { grade } from "@/components/v2/grade";
 
 type View = "record" | "returns" | "active";
 type H = "30" | "90" | "180";
 interface TrackRow { slug: string; full_name: string; party: string | null; state: string | null; chamber: string; n: number; hits: number; hit_rate: number | null; mean_excess: number | null; shrunk: number | null; ranked: boolean }
-interface LbRow { slug: string; full_name: string; party: string | null; state: string | null; chamber: string; est_return: number | null; spy_return: number | null; trades: number; biggest_high: number | null }
+interface LbRow { slug: string; full_name: string; party: string | null; state: string | null; chamber: string; est_return: number | null; spy_return: number | null; trades: number; biggest_low: number | null; biggest_high: number | null }
+interface WaitRow { slug: string; full_name: string; party: string | null; state: string | null; chamber: string; waiting: number; next_due: string }
 
 const who = (r: { chamber: string; party: string | null; state: string | null }) => `${r.chamber === "Senate" ? "Senator" : "Representative"} · ${r.party || "?"}-${r.state || "?"}`;
 
@@ -19,8 +21,10 @@ export default function MembersPage() {
   const [h, setH] = useState<H>("90");
   const [q, setQ] = useState("");
   const [found, setFound] = useState<any[] | null>(null);
-  const track = useData<{ rows: TrackRow[] }>(view === "record" ? `/api/signals/track-records?h=${h}` : null);
+  const track = useData<{ rows: TrackRow[]; waiting?: WaitRow[] }>(view === "record" ? `/api/signals/track-records?h=${h}` : null);
   const lb = useData<{ rows: LbRow[] }>(view === "returns" ? "/api/leaderboard?tab=ret&p=1Y&entry=disc" : view === "active" ? "/api/leaderboard?tab=active&p=1Y" : null);
+
+  const today = todayIso();
 
   useEffect(() => {
     if (q.trim().length < 2) { setFound(null); return; }
@@ -60,7 +64,7 @@ export default function MembersPage() {
             {view === "record" && (!track.data ? <Skeleton n={6} h={64} /> : track.data.rows.map((r, i) => (
               <Link key={r.slug} href={`/m/${r.slug}`} className={`v-card v-li${r.ranked ? "" : " is-grey"}`}>
                 <span className="v-rank">{r.ranked ? i + 1 : ""}</span>
-                <span className="v-grade">{grade(r.shrunk, r.ranked)}</span>
+                <span className={`v-grade${r.ranked ? "" : " v-grade--n"}`} title={r.ranked ? undefined : `${r.n} of the 10 measured buys a grade needs`}>{r.ranked ? grade(r.shrunk, true) : `${r.n}/10`}</span>
                 <div className="v-li__main"><b>{r.full_name}</b><small className={`p-${r.party || "I"}`}>{who(r)}</small></div>
                 <div className="v-li__end"><b className={(r.mean_excess ?? 0) >= 0 ? "up" : "down"}>{r.mean_excess === null ? "–" : (r.mean_excess > 0 ? "+" : "") + r.mean_excess.toFixed(1)}</b>pts · {r.hit_rate ?? "–"}% of {r.n}</div>
               </Link>
@@ -72,11 +76,27 @@ export default function MembersPage() {
                 <div className="v-li__end">
                   {view === "returns"
                     ? <><b className={(r.est_return ?? 0) >= 0 ? "up" : "down"}>{pct(r.est_return)}</b>S&amp;P {pct(r.spy_return)}</>
-                    : <><b>{r.trades}</b>trades · up to {shortMoney(r.biggest_high)}</>}
+                    : <><b>{r.trades}</b>{r.trades === 1 ? "trade" : "trades"}{r.biggest_high ? ` · up to ${shortMoney(r.biggest_high)}` : r.biggest_low ? ` · over ${shortMoney(r.biggest_low - 1)}` : ""}</>}
                 </div>
               </Link>
             )))}
           </div>
+          {view === "record" && track.data && !track.data.rows.length && <p className="v-empty">No member has a buy measured {h} days after disclosure yet.</p>}
+          {view !== "record" && lb.data && !lb.data.rows.length && <p className="v-empty">{view === "returns" ? "No member has 5 trades and an estimate in the last year." : "No trades in the last year."}</p>}
+          {view === "record" && !!track.data?.waiting?.length && (
+            <section className="v-section">
+              <header className="v-section__head"><h2>Not measured yet</h2></header>
+              <p className="v-note v-pad" style={{ marginTop: 0, marginBottom: 12 }}>Their stock buys became public less than {h} days ago. The date is when the first result is due.</p>
+              <div className="v-list">
+                {track.data.waiting.map((r) => (
+                  <Link key={r.slug} href={`/m/${r.slug}`} className="v-card v-li">
+                    <div className="v-li__main"><b>{r.full_name}</b><small className={`p-${r.party || "I"}`}>{who(r)}</small></div>
+                    <div className="v-li__end"><b className="is-due">{isDue(r.next_due, today) ? "Soon" : dueDay(r.next_due)}</b>{r.waiting.toLocaleString("en-US")} {r.waiting === 1 ? "buy" : "buys"} waiting</div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
         </>
       )}
       <Footer />
