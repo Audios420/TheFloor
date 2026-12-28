@@ -19,7 +19,7 @@ export async function chamberLine(chamber: "House" | "Senate"): Promise<string |
   return chamberNote(chamber, n?.n || 0, st[chamber]);
 }
 
-/** Lines for every source that's failing, for the status banner and the You screen. */
+/** Lines for every source that's failing, for the status banner and Settings > Data. */
 export function sourceIssues(st: Sources): string[] {
   const out: string[] = [];
   for (const name of ["House", "Senate"] as const) {

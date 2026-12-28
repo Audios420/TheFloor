@@ -7,7 +7,7 @@ const TABS = [
   { href: "/trades", label: "Trades", match: (p: string) => p.startsWith("/trades"), icon: <path d="M4 6h16M4 12h16M4 18h10" /> },
   { href: "/members", label: "Members", match: (p: string) => p.startsWith("/members") || p.startsWith("/m/"), icon: <path d="M6 21V11M12 21V4M18 21v-7" /> },
   { href: "/stocks", label: "Stocks", match: (p: string) => p.startsWith("/stocks") || p.startsWith("/s/"), icon: <><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></> },
-  { href: "/you", label: "You", match: (p: string) => p.startsWith("/you"), icon: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></> },
+  { href: "/you", label: "You", match: (p: string) => p.startsWith("/you") || p.startsWith("/settings"), icon: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></> },
 ];
 
 export default function TabBar() {

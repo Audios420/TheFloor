@@ -1,4 +1,4 @@
-// Sync now (You screen, owner only; middleware enforces that). The web app never runs a sync itself: POST adds a row to
+// Sync now (Settings > Data, owner only; middleware enforces that). The web app never runs a sync itself: POST adds a row to
 // sync_requests, and the worker's every-minute cron job (floor.cli requests) picks it up. GET reports progress.
 import { NextResponse } from "next/server";
 import { one, q } from "@/lib/db";

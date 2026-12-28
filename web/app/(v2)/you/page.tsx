@@ -1,7 +1,5 @@
 "use client";
 import Link from "next/link";
-import SyncNow from "@/components/v2/SyncNow";
-import { ChangePassword, Delivery, Users } from "@/components/v2/Settings";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { forget, useData } from "@/components/v2/data";
@@ -17,20 +15,6 @@ interface Alerts {
   smtp: boolean;
 }
 
-const RULES: [string, string, string][] = [
-  ["high_score", "High Floor Score", "A buy scores at or above your level (beta score)"],
-  ["cluster", "New cluster buy", "3 or more members buy the same stock within 30 days"],
-  ["top_trader", "Top trader buys", "Members in the top 20% when copied for 90 days"],
-  ["watch_exit", "Watchlist exits", "2 or more members sell a stock you watch within 30 days"],
-  ["flag_hearing", "Before a hearing", "A trade before their committee's hearing that names the company"],
-  ["flag_insider", "Insiders bought too", "Company insiders bought the same stock within 30 days"],
-  ["flag_election", "Held past election", "Disclosed after an election they were on the ballot for"],
-  ["big_trade", "Big trades", "Any trade over $100K"],
-  ["committee_sector", "Committee sector", "Trades in sectors a member's committee oversees"],
-  ["late_filing", "Late filings", "Filed more than 45 days after the trade"],
-];
-const LEVELS = [60, 70, 80, 90];
-
 export default function YouPage() {
   const a = useData<Alerts>("/api/alerts");
   const p = useData<{ portfolios: unknown[] }>("/api/portfolios");
@@ -38,24 +22,31 @@ export default function YouPage() {
   const me = useData<{ username: string; owner: boolean }>("/api/me");
   const [busy, setBusy] = useState(false);
   const markRead = async () => { setBusy(true); try { await api("/api/notifications", { method: "POST" }); forget("/api/alerts"); a.reload(); } finally { setBusy(false); } };
-  const setRule = async (rule: string, enabled: boolean, threshold?: number) => {
-    await api("/api/rules", { json: { rule, enabled, threshold } }); forget("/api/alerts"); a.reload();
-  };
   const refresh = () => { forget("/api/alerts"); forget("/api/watchlist"); a.reload(); };
   const follow = async (member_id: number, json: { follow: boolean; bell?: boolean }) => { await api("/api/follows", { json: { member_id, ...json } }); refresh(); };
   const watch = async (ticker: string, json: { enabled?: boolean; remove?: boolean }) => { await api("/api/watches", { json: { ticker, ...json } }); refresh(); };
-  const signOut = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
+  const [all, setAll] = useState(false);
+  const SHOWN = 8;
   return (
     <>
-      <header className="v-head">
-        <p className="v-eyebrow">{me.data ? `Signed in as ${me.data.username}` : "Your floor"}</p>
-        <h1 className="v-title">You</h1>
+      <header className="v-head v-head--row">
+        <div>
+          <p className="v-eyebrow">{me.data ? `Signed in as ${me.data.username}` : "Your floor"}</p>
+          <h1 className="v-title">You</h1>
+        </div>
+        {/* Settings: alert rules, delivery, data and sync, the site's version, password, users and sign out. */}
+        <Link href="/settings" className="v-gear" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+          </svg>
+        </Link>
       </header>
       <ErrorLine text={a.error || p.error} />
       <Section title={a.data?.unread ? `Alerts · ${a.data.unread} new` : "Alerts"}>
         {!!a.data?.unread && <div className="v-row" style={{ marginTop: 0 }}><button type="button" className="v-btn" onClick={markRead} disabled={busy}>Mark all read</button></div>}
         <div className="v-list">
-          {!a.data ? <Skeleton n={3} h={60} /> : a.data.notifications.length ? a.data.notifications.slice(0, 20).map((n) => {
+          {!a.data ? <Skeleton n={3} h={60} /> : a.data.notifications.length ? a.data.notifications.slice(0, all ? 20 : SHOWN).map((n) => {
             const href = n.slug ? `/m/${n.slug}` : n.ticker ? `/s/${n.ticker}` : "#";
             return (
               <Link key={n.id} href={href} className="v-card v-li" style={n.read_at ? { opacity: 0.6 } : undefined}>
@@ -67,30 +58,10 @@ export default function YouPage() {
           }) : <p className="v-empty">No alerts yet. Follow members or watch stocks to get them.</p>}
         </div>
       </Section>
-      <Section title="Alert rules">
-        <div className="v-list">
-          {!a.data ? <Skeleton n={3} h={56} /> : RULES.map(([id, label, hint]) => {
-            const r = a.data!.rules.find((x) => x.rule === id);
-            const on = !!r?.enabled;
-            return (
-              <div key={id} className="v-card v-li">
-                <div className="v-li__main"><b>{label}</b><small>{hint}</small>
-                  {id === "high_score" && on && (
-                    <span className="v-opts" style={{ marginTop: 6 }}>
-                      {LEVELS.map((lv) => (
-                        <button key={lv} type="button" className={`v-opt${(r?.threshold ?? 70) === lv ? " is-on" : ""}`} aria-pressed={(r?.threshold ?? 70) === lv} onClick={() => setRule(id, true, lv)}>{lv}+</button>
-                      ))}
-                    </span>
-                  )}
-                </div>
-                <button type="button" role="switch" aria-checked={on} aria-label={label} className={`v-switch${on ? " is-on" : ""}`} onClick={() => setRule(id, !on, id === "high_score" ? (r?.threshold ?? 70) : undefined)}><i /></button>
-              </div>
-            );
-          })}
-        </div>
-        <p className="v-note" style={{ margin: "10px 20px 0" }}>Flags mark timing worth a look, not proof of inside knowledge.</p>
-        {a.data && <div style={{ marginTop: 12 }}><Delivery settings={a.data.settings} smtp={a.data.smtp} onChange={refresh} /></div>}
-      </Section>
+      {!!a.data && a.data.notifications.length > SHOWN && !all && (
+        <div className="v-row" style={{ justifyContent: "center" }}><button type="button" className="v-btn" onClick={() => setAll(true)}>Show {Math.min(20, a.data.notifications.length) - SHOWN} more</button></div>
+      )}
+      <Link href="/settings#alerts" className="v-note v-more">Alert rules and how alerts reach you are in Settings ›</Link>
       <Section title="Paper trading">
         <Link href="/paper" className="v-card v-li">
           <div className="v-li__main"><b>Your paper accounts and member portfolios</b>
@@ -119,14 +90,6 @@ export default function YouPage() {
               <button type="button" role="switch" aria-checked={w.enabled} aria-label={`Alerts for ${w.ticker}`} className={`v-switch${w.enabled ? " is-on" : ""}`} onClick={() => watch(w.ticker, { enabled: !w.enabled })}><i /></button>
             </div>
           )) : a.data && <p className="v-empty">Watch a stock from its page.</p>}
-        </div>
-      </Section>
-      {me.data?.owner && <Section title="Data"><SyncNow /></Section>}
-      <Section title="Settings">
-        <div className="v-list">
-          <ChangePassword />
-          {me.data?.owner && <Users />}
-          <button type="button" className="v-card v-li" onClick={signOut} style={{ textAlign: "left", width: "100%" }}><div className="v-li__main"><b>Sign out</b></div></button>
         </div>
       </Section>
       <Footer />

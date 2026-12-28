@@ -410,13 +410,27 @@ CREATE TABLE IF NOT EXISTS financials_meta (
   status      TEXT NOT NULL                 -- ok / none (no XBRL facts, e.g. an ETF) / error
 );
 
--- Sync now (You screen): the web app adds a request, the worker picks it up within a minute (cli requests).
+-- Sync now (Settings > Data): the web app adds a request, the worker picks it up within a minute (cli requests).
 CREATE TABLE IF NOT EXISTS sync_requests (
   id            SERIAL PRIMARY KEY,
   requested_by  TEXT NOT NULL,
   requested_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   status        TEXT NOT NULL DEFAULT 'pending',   -- pending / running / done / already_running / interrupted / error
   run_id        INT,
+  picked_at     TIMESTAMPTZ,
+  finished_at   TIMESTAMPTZ
+);
+-- Update now (Settings > Site version, owner only): the web app adds a request, and the server's own update script
+-- (deploy/autodeploy.sh, every minute) picks it up. The script deploys only the main branch from GitHub and reads
+-- nothing from the request but its id and whether to go ahead during a sync. It writes status and note as it goes.
+CREATE TABLE IF NOT EXISTS deploy_requests (
+  id            SERIAL PRIMARY KEY,
+  requested_by  TEXT NOT NULL,
+  requested_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  force         BOOLEAN NOT NULL DEFAULT false,        -- go ahead even if a sync is running (it starts again afterward)
+  status        TEXT NOT NULL DEFAULT 'pending',       -- pending / checking / waiting_sync / building / done / up_to_date / failed
+  note          TEXT,
+  sha           TEXT,
   picked_at     TIMESTAMPTZ,
   finished_at   TIMESTAMPTZ
 );

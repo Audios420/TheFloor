@@ -1,9 +1,9 @@
 [Unit]
-Description=Check GitHub for TheFloor updates every 20 minutes
+Description=Check for TheFloor updates (Update now requests every minute, GitHub every 20 minutes)
 
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=20min
+OnUnitActiveSec=1min
 Persistent=true
 
 [Install]

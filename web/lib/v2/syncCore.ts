@@ -1,4 +1,4 @@
-// Lines for the You screen's Data sync panel: how long the last sync took and where the time went, and what the
+// Lines for the Data sync panel in Settings: how long the last sync took and where the time went, and what the
 // background scan reader is doing (worker/floor/scans.py). No imports, so web/tests can load it.
 
 export interface Scans { running: boolean; done?: number | null; total?: number | null; left?: number | null; finished_at?: string | null; refresh_due?: boolean; last?: { filings?: number; trades?: number } }

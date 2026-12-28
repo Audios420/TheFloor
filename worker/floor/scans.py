@@ -6,7 +6,7 @@ OCR takes minutes a filing on this small shared server, so it no longer holds up
 - It runs at low priority (os.nice in ocr_pending) for at most OCR_MINUTES (25) a run and OCR_PER_SYNC (40) filings.
 - Trades it adds need prices, returns, stats and flags. It does that itself when no sync is running; when one is, it
   leaves a note (kv scans.refresh_due) and does it on its next run, so the two never refresh the same tables at once.
-- kv 'scans' tells the You page what it's doing; whether it's running comes from the lock, not from the note.
+- kv 'scans' tells Settings > Data what it's doing; whether it's running comes from the lock, not from the note.
 """
 from __future__ import annotations
 
