@@ -420,6 +420,27 @@ CREATE TABLE IF NOT EXISTS sync_requests (
   picked_at     TIMESTAMPTZ,
   finished_at   TIMESTAMPTZ
 );
+-- Senate trades file (Settings > Data and updates, owner only). The Senate's site refuses the server, so the owner can
+-- upload a CSV of Senate PTR rows (filer_name, filing_date, transaction_date, ticker, asset_name, asset_type,
+-- transaction_type, amount_range, owner, source_url, source). The web app stores it and a quick check (preview); after
+-- the owner confirms, the worker (cli senate-file, every minute) imports it through the same matching, dedupe, returns
+-- and scores as other filings, one filing per report (source_id = the report id in source_url), skipping reports
+-- already on file. content is cleared once imported or dropped. kv 'senate_file' records the last load.
+CREATE TABLE IF NOT EXISTS senate_uploads (
+  id            SERIAL PRIMARY KEY,
+  uploaded_by   TEXT NOT NULL,
+  uploaded_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  filename      TEXT,
+  content       TEXT NOT NULL DEFAULT '',
+  preview       JSONB,                                -- web's check: rows, readable, unreadable, reports, new_reports, new_trades, newest_filing, filers
+  status        TEXT NOT NULL DEFAULT 'preview',      -- preview / confirmed / importing / done / failed / dropped
+  note          TEXT,                                 -- plain words for Settings, written by the worker
+  result        JSONB,                                -- worker's: reports_added, trades_added, reports_skipped, unreadable, unmatched_filers
+  confirmed_at  TIMESTAMPTZ,
+  started_at    TIMESTAMPTZ,
+  finished_at   TIMESTAMPTZ
+);
+
 -- Update now (Settings > Site version, owner only): the web app adds a request, and the server's own update script
 -- (deploy/autodeploy.sh, every minute) picks it up. The script deploys only the main branch from GitHub and reads
 -- nothing from the request but its id and whether to go ahead during a sync. It writes status and note as it goes.

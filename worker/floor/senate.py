@@ -140,6 +140,41 @@ def _txt(el) -> str:
     return re.sub(r"\s+", " ", el.get_text(" ", strip=True)).strip() if el else ""
 
 
+def normalize_row(*, owner: str, asset: str, asset_type: str, ticker: str, type_: str, trade_date: str, amount: str,
+                  comment: str = "", extra: str = "") -> dict | None:
+    """One PTR transaction from its cells' text, in insert_trades' shape; None if its type can't be read.
+    Shared by the eFD page parser below and the uploaded Senate trades file (floor/senate_file.py)."""
+    asset = re.sub(r"\s+", " ", asset or "").strip()
+    raw_type = (type_ or "").strip().lower()
+    ttype = next((v for k, v in TYPE_MAP.items() if raw_type.startswith(k)), None)
+    if ttype is None:
+        return None
+    raw_asset_type = (asset_type or "").strip()
+    asset_type = ASSET_TYPE_MAP.get(raw_asset_type.lower(), raw_asset_type or "Other")
+    ticker = normalize_ticker(ticker)
+    lead = re.match(r"^([A-Z]{1,5}(?:\.[A-Z]{1,2})?)\s+-\s+(.+)$", asset)
+    if lead and asset_type in ("Stock", "ETF", "Option"):
+        # Some filers put "AAPL - Apple Inc." in the name and leave the ticker cell as "--".
+        ticker = ticker or normalize_ticker(lead.group(1))
+        asset = lead.group(2)
+    if asset_type == "Option" and not ticker:
+        m = re.search(r"\(([A-Z.]{1,6})\)", asset)
+        ticker = normalize_ticker(m.group(1)) if m else None
+    low, high = parse_amount(amount)
+    comment = (comment or "").strip()
+    return {
+        "owner": normalize_owner(owner),
+        "asset": asset,
+        "asset_type": asset_type,
+        "ticker": ticker,
+        "type": ttype,
+        "trade_date": parse_date(trade_date),
+        "amount_low": low,
+        "amount_high": high,
+        "description": " ".join(x for x in (extra, comment if comment != "--" else "") if x) or None,
+    }
+
+
 def parse_ptr_html(html: str) -> list[dict]:
     """Parse the transactions table on an electronic Senate PTR page."""
     soup = BeautifulSoup(html, "html.parser")
@@ -164,33 +199,9 @@ def parse_ptr_html(html: str) -> list[dict]:
         extra_txt = _txt(extra)
         if extra:
             extra.extract()
-        asset = _txt(asset_td)
-        raw_type = _txt(cell("type")).lower()
-        ttype = next((v for k, v in TYPE_MAP.items() if raw_type.startswith(k)), None)
-        if ttype is None:
-            continue
-        raw_asset_type = _txt(cell("asset type"))
-        asset_type = ASSET_TYPE_MAP.get(raw_asset_type.lower(), raw_asset_type or "Other")
-        ticker = normalize_ticker(_txt(cell("ticker")))
-        lead = re.match(r"^([A-Z]{1,5}(?:\.[A-Z]{1,2})?)\s+-\s+(.+)$", asset)
-        if lead and asset_type in ("Stock", "ETF", "Option"):
-            # Some filers put "AAPL - Apple Inc." in the name and leave the ticker cell as "--".
-            ticker = ticker or normalize_ticker(lead.group(1))
-            asset = lead.group(2)
-        if asset_type == "Option" and not ticker:
-            m = re.search(r"\(([A-Z.]{1,6})\)", asset)
-            ticker = normalize_ticker(m.group(1)) if m else None
-        low, high = parse_amount(_txt(cell("amount")))
-        comment = _txt(cell("comment"))
-        out.append({
-            "owner": normalize_owner(_txt(cell("owner"))),
-            "asset": asset,
-            "asset_type": asset_type,
-            "ticker": ticker,
-            "type": ttype,
-            "trade_date": parse_date(_txt(cell("transaction date"))),
-            "amount_low": low,
-            "amount_high": high,
-            "description": " ".join(x for x in (extra_txt, comment if comment != "--" else "") if x) or None,
-        })
+        row = normalize_row(owner=_txt(cell("owner")), asset=_txt(asset_td), asset_type=_txt(cell("asset type")),
+                            ticker=_txt(cell("ticker")), type_=_txt(cell("type")), trade_date=_txt(cell("transaction date")),
+                            amount=_txt(cell("amount")), comment=_txt(cell("comment")), extra=extra_txt)
+        if row:
+            out.append(row)
     return out

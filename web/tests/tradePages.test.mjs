@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FOLD_AT, rankScored } from "../lib/v2/rankCore.ts";
 import { closeOn, filingLink, moves } from "../lib/v2/tradeCore.ts";
-import { chamberNote, stockGaps } from "../lib/v2/gapsCore.ts";
+import { chamberNote, senateFileLine, sourceLines, stockGaps } from "../lib/v2/gapsCore.ts";
 import { BASE, WEIGHT, breakdown } from "../lib/v2/scoreCore.ts";
 import { safeLink } from "../lib/callsPlan.ts";
 
@@ -81,4 +81,23 @@ test("a chamber whose site refuses the server says so plainly", () => {
   assert.match(chamberNote("Senate", 0, { ...refused, refused: false }), /last try .* failed/);
   assert.match(chamberNote("Senate", 0, null), /haven't loaded yet|No Senate trades have loaded yet/);
   assert.equal(chamberNote("House", 1200, { ok: true, at: "x" }), null);
+});
+
+test("with a Senate trades file loaded, the Senate line says the trades come from it", () => {
+  const refused = { ok: false, at: "2026-12-28T13:00:00Z", since: "2026-12-27T20:00:00Z", refused: true, error: "403" };
+  const file = { loaded_at: "2026-12-28T18:05:00Z", filename: "senate_trades.csv", reports: 277, trades: 2412, newest_filing: "2026-12-22", upload_id: 3 };
+  const line = "Senate trades come from the file uploaded on Dec 28, 2026, newest filing Dec 22, 2026. New ones arrive when a newer file is uploaded, because the Senate's disclosure site refuses this server.";
+  assert.equal(chamberNote("Senate", 2412, refused, file), line);
+  assert.equal(chamberNote("Senate", 0, refused, file), line);
+  assert.deepEqual(sourceLines({ Senate: refused }, file), [line]);
+  // Without a file, today's wording stays; the House line ignores the file.
+  assert.match(sourceLines({ Senate: refused })[0], /^Senate trades aren't loading: the Senate's disclosure site is refusing this server since 2026-12-27/);
+  assert.match(chamberNote("House", 0, refused, file), /^House trades aren't available right now/);
+  // If the Senate's site works again, there's nothing to explain.
+  assert.equal(chamberNote("Senate", 2412, { ok: true, at: "x" }, file), null);
+  assert.deepEqual(sourceLines({ Senate: { ok: true, at: "x" } }, file), []);
+  // Late evening in Phoenix is still that day there.
+  assert.match(chamberNote("Senate", 1, refused, { ...file, loaded_at: "2026-12-29T05:30:00Z" }), /uploaded on Dec 28, 2026/);
+  assert.equal(senateFileLine(file), "Senate trades last loaded from a file on Dec 28, 2026: 2,412 trades added, newest filing Dec 22, 2026.");
+  assert.equal(senateFileLine(null), "No Senate trades file loaded yet.");
 });

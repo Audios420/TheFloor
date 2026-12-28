@@ -361,6 +361,17 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     builds, and writes status and a plain note back (checking, waiting_sync, building, done, up_to_date, failed). The
     page keeps polling through the restart. Without a request the script still looks at GitHub every 20 minutes.
 
+43. **Senate trades file** (2026-12-28, branch `claude/senate-file`). The Senate's site refuses the server, so the owner
+    uploads a CSV of Senate PTR rows he collected himself (Settings > Data and updates, owner only). The web checks it
+    (`web/lib/v2/senateCsvCore.ts`: rows, readable, reports, new reports, newest filing; up to 3 MB) and stores it in
+    `senate_uploads`; after Add these trades, the worker (`floor/senate_file.py`, cron every minute under lock 777,
+    waiting for a running sync) files one filing per report (source_id = the report id, as the scraper uses), skips
+    reports already on file, matches filers like the scraper, inserts with dedupe (amendments), then refreshes prices,
+    returns, stats and flags. Repeats inside one report stay separate trades, as with the HTML parser
+    (`senate.normalize_row` is shared). kv `senate_file` records the last load; the Senate view, Settings and the
+    status banner say where Senate trades come from. The scraper and its refusal handling are unchanged; nothing is
+    fetched from any other repo. A failed import keeps its file and can be tried again.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

@@ -10,7 +10,7 @@ export const config = {
 
 const PUBLIC = new Set(["/login", "/api/login", "/api/mcp", "/oauth/register", "/oauth/token"]);
 // The owner alone manages users and approves MCP connectors (a connector acts as the owner).
-const OWNER_ONLY = ["/api/users", "/api/sync", "/api/deploy", "/oauth/authorize", "/oauth/approve"];
+const OWNER_ONLY = ["/api/users", "/api/sync", "/api/deploy", "/api/senate-file", "/oauth/authorize", "/oauth/approve"];
 
 // Everything is private except the login page and its API.
 export async function middleware(req: NextRequest) {

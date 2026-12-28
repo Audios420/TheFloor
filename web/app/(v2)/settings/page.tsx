@@ -1,10 +1,11 @@
 "use client";
 // Settings, opened from the gear on the You screen: alert rules and delivery, Data and updates (Sync now, step times,
-// the background scan reader and the site's version against GitHub, owner only), and the account (password, users for the owner, sign out). The You screen keeps
+// the background scan reader, the Senate trades file and the site's version against GitHub, owner only), and the account (password, users for the owner, sign out). The You screen keeps
 // what people check often: alerts, paper trading, following and watching.
 import Link from "next/link";
 import SyncNow from "@/components/v2/SyncNow";
 import SiteVersion from "@/components/v2/SiteVersion";
+import SenateFile from "@/components/v2/SenateFile";
 import { ChangePassword, Delivery, Users } from "@/components/v2/Settings";
 import { api } from "@/lib/api";
 import { forget, useData } from "@/components/v2/data";
@@ -93,7 +94,7 @@ export default function SettingsPage() {
 
       {me.data?.owner && (
         <div id="data" className="v-anchor">
-          <Section title="Data and updates"><SyncNow /><div style={{ marginTop: 12 }}><SiteVersion /></div></Section>
+          <Section title="Data and updates"><SyncNow /><div style={{ marginTop: 12 }}><SenateFile /></div><div style={{ marginTop: 12 }}><SiteVersion /></div></Section>
         </div>
       )}
 

@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { one } from "@/lib/db";
-import { sourceIssues, sources } from "@/lib/v2/sources";
+import { senateFile, sourceIssues, sources } from "@/lib/v2/sources";
 
 export const dynamic = "force-dynamic";
 
 const HOUR = 3600 * 1000;
 
 export async function GET() {
-  const [run, counts, kv, src] = await Promise.all([
+  const [run, counts, kv, src, file] = await Promise.all([
     one(`SELECT kind, status, started_at, finished_at, stats FROM sync_runs ORDER BY id DESC LIMIT 1`),
     one(`SELECT (SELECT count(*)::int FROM trades) AS trades,
                 (SELECT count(*)::int FROM filings) AS filings,
@@ -22,6 +22,7 @@ export async function GET() {
     one<{ deploy: any; backup: any }>(`SELECT (SELECT value FROM kv WHERE key = 'deploy') AS deploy,
                                               (SELECT value FROM kv WHERE key = 'backup') AS backup`),
     sources(),
+    senateFile(),
   ]);
   const version = process.env.GIT_SHA || null;
   const deploy = kv?.deploy || null;
@@ -39,7 +40,7 @@ export async function GET() {
     if (!backup) issues.push("No database backup has been made yet.");
     else if (now - new Date(backup.at).getTime() > 50 * HOUR) issues.push(`Last database backup was ${String(backup.at).slice(0, 10)}.`);
   }
-  issues.push(...sourceIssues(src));
+  issues.push(...sourceIssues(src, file));
   if (deploy?.status === "failed")
     issues.push(`The latest update from GitHub (${deploy.sha}) failed to build, so the previous version is still running. It's retried every 20 minutes.`);
 
