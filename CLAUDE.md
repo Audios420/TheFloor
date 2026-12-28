@@ -33,4 +33,4 @@ cd worker && pip install -r requirements.txt && pytest -q -m "not slow"   # pars
 - Trades read by OCR have `source = 'ocr'` and show a "Scanned" tag; keep that visible wherever trades are listed.
 - Design (v2, `app/(v2)`): "The Chamber after dark": navy #070A12, marble text #EDEAE2, gold #D4A64A for the Floor Score and signals,
   Instrument Serif for titles and figures, Inter for text, JetBrains Mono for tickers. CSS motion only, respect prefers-reduced-motion, 44px tap targets.
-  The classic screens at `/classic` keep the old Apple-style look (GSAP).
+  The classic screens were removed (Dec 2026); `/classic` redirects to Today. Settings live on the You screen.
