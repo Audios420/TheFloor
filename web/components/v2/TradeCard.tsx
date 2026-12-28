@@ -1,0 +1,61 @@
+import Link from "next/link";
+import { day, lagLabel, pct, shortRange } from "@/lib/format";
+import ScoreRing from "./ScoreRing";
+
+export const REASON_LABEL: Record<string, string> = {
+  cluster: "Cluster buy", top_trader: "Top trader", size: "3x usual size", first_position: "First buy",
+  direct: "Own account", committee: "Committee sector", fast_filer: "Filed fast", ran_up: "Already up 15%+",
+};
+
+const PAST: Record<string, string> = { buy: "Bought", sell: "Sold", exchange: "Exchanged" };
+const OPTION: Record<string, string> = { call: "Call option", put: "Put option", option: "Option" };
+
+export interface V2Trade {
+  id: number; slug: string; full_name: string; party: "D" | "R" | "I" | null; state: string | null; chamber: "House" | "Senate";
+  ticker: string | null; asset: string; company: string | null; type: "buy" | "sell" | "exchange";
+  amount_low: number | null; amount_high: number | null; trade_date: string | null; disclosure_date: string | null;
+  filing_lag_days: number | null; source?: "efile" | "ocr"; option_kind?: string | null;
+  chg: number | null; chg_disc?: number | null; floor_score?: number | null; reasons?: string[];
+}
+
+export default function TradeCard({ t, hideMember }: { t: V2Trade; hideMember?: boolean }) {
+  const ret = t.chg_disc ?? t.chg;
+  const retLabel = t.chg_disc !== null && t.chg_disc !== undefined ? "since disclosed" : "since trade";
+  const lag = lagLabel(t.filing_lag_days);
+  const chips = (t.reasons || []).filter((r) => r !== "ran_up" || true);
+  return (
+    <article className="v-card v-trade">
+      <div className="v-trade__main">
+        {t.floor_score !== null && t.floor_score !== undefined
+          ? <ScoreRing score={t.floor_score} />
+          : <span className={`v-badge v-badge--${t.type}`}>{t.type === "sell" ? "Sell" : t.type === "buy" ? "Buy" : "Swap"}</span>}
+        <div className="v-trade__who">
+          {!hideMember && (
+            <>
+              <Link href={`/m/${t.slug}`} className="v-trade__name">{t.chamber === "Senate" ? "Sen." : "Rep."} {t.full_name}</Link>
+              <span className={`v-trade__party p-${t.party || "I"}`}>{t.party || "?"} · {t.state || "?"} · {t.chamber}</span>
+            </>
+          )}
+          <span className="v-trade__action">
+            {PAST[t.type]}{" "}
+            {t.ticker ? <Link href={`/s/${t.ticker}`} className="v-tick">{t.ticker}</Link> : <span>{t.company || t.asset}</span>}
+            {" "}<span className="v-muted">{shortRange(t.amount_low, t.amount_high)}</span>
+          </span>
+          {t.ticker && t.company && <span className="v-trade__co">{t.company}</span>}
+        </div>
+        {ret !== null && ret !== undefined && !t.option_kind && (
+          <div className="v-trade__ret">
+            <b className={ret >= 0 ? "up" : "down"}>{pct(ret)}</b>
+            <small>{retLabel}</small>
+          </div>
+        )}
+      </div>
+      <div className="v-trade__foot">
+        {t.option_kind && <span className="v-chip v-chip--plain">{OPTION[t.option_kind] || "Option"}</span>}
+        {t.source === "ocr" && <span className="v-chip v-chip--plain" title="Read from a scanned paper filing; may contain reading errors">Scanned</span>}
+        {chips.map((r) => <span key={r} className={`v-chip${r === "ran_up" ? " v-chip--warn" : ""}`}>{REASON_LABEL[r] || r}</span>)}
+        <span className={`v-trade__meta${lag.late ? " down" : ""}`}>Disclosed {day(t.disclosure_date)} · {lag.text.replace("Filed after", "filed in").replace("Filed", "filed")}</span>
+      </div>
+    </article>
+  );
+}

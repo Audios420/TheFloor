@@ -1,0 +1,89 @@
+"use client";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { api } from "@/lib/api";
+import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
+import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
+
+const FILTERS = [
+  { v: "all", label: "All" }, { v: "buy", label: "Buys" }, { v: "sell", label: "Sells" }, { v: "senate", label: "Senate" },
+  { v: "house", label: "House" }, { v: "big", label: "Over $50K" }, { v: "committee", label: "Committee sector" },
+];
+const SORTS = [
+  { v: "new", label: "Newest disclosed" }, { v: "score", label: "Highest Floor Score" }, { v: "gain", label: "Best since disclosed" },
+  { v: "loss", label: "Worst since disclosed" }, { v: "size", label: "Largest" }, { v: "traded", label: "Newest trade date" }, { v: "late", label: "Slowest to disclose" },
+];
+const label = (list: { v: string; label: string }[], v: string) => list.find((o) => o.v === v)?.label || v;
+
+function Trades() {
+  const sp = useSearchParams();
+  const [f, setF] = useState(sp.get("f") || "all");
+  const [sort, setSort] = useState(sp.get("sort") || "new");
+  const [query, setQuery] = useState(sp.get("q") || "");
+  const [rows, setRows] = useState<V2Trade[] | null>(null);
+  const [more, setMore] = useState(false);
+  const [next, setNext] = useState(0);
+  const [err, setErr] = useState("");
+  const [sheet, setSheet] = useState(false);
+  const req = useRef(0);
+
+  const load = useCallback(async (offset: number) => {
+    const id = ++req.current;
+    try {
+      const qs = new URLSearchParams({ f, sort, q: query.trim(), offset: String(offset) });
+      const d = await api<{ trades: V2Trade[]; more: boolean; next: number }>("/api/v2/trades?" + qs);
+      if (id !== req.current) return;
+      setRows((prev) => (offset ? [...(prev || []), ...d.trades] : d.trades));
+      setMore(d.more); setNext(d.next); setErr("");
+    } catch (e) { if (id === req.current) setErr((e as Error).message); }
+  }, [f, sort, query]);
+
+  useEffect(() => {
+    const t = setTimeout(() => { setRows(null); load(0); }, query ? 250 : 0);
+    // Keep the address in step so a refresh or a shared link shows the same list.
+    const qs = new URLSearchParams();
+    if (f !== "all") qs.set("f", f);
+    if (sort !== "new") qs.set("sort", sort);
+    if (query.trim()) qs.set("q", query.trim());
+    window.history.replaceState(null, "", "/trades" + (qs.toString() ? "?" + qs : ""));
+    return () => clearTimeout(t);
+  }, [f, sort, query, load]);
+
+  return (
+    <>
+      <header className="v-head">
+        <p className="v-eyebrow">Every disclosure</p>
+        <h1 className="v-title">Trades</h1>
+      </header>
+      <input className="v-search" type="search" placeholder="Search member, ticker or company" aria-label="Search member, ticker or company"
+        value={query} onChange={(e) => setQuery(e.target.value)} />
+      <div className="v-row">
+        <button type="button" className="v-btn" onClick={() => setSheet(true)} aria-haspopup="dialog">Filter and sort</button>
+        <span className="v-chip v-chip--plain">{label(FILTERS, f)}</span>
+        <span className="v-chip v-chip--plain">{label(SORTS, sort)}</span>
+      </div>
+      <ErrorLine text={err} />
+      <div className="v-stack">
+        {rows === null ? <Skeleton n={4} /> : rows.length ? rows.map((t) => <TradeCard key={t.id} t={t} />) : <p className="v-empty">No trades match.</p>}
+      </div>
+      {more && <div className="v-row" style={{ justifyContent: "center" }}><button type="button" className="v-btn" onClick={() => load(next)}>Load more</button></div>}
+      <Footer note={sort === "score" ? "Highest Floor Score lists buys disclosed in the last 60 days." : undefined} />
+      {sheet && (
+        <div className="v-sheet" role="dialog" aria-modal="true" aria-label="Filter and sort" onClick={(e) => { if (e.target === e.currentTarget) setSheet(false); }}>
+          <div className="v-sheet__panel">
+            <h3>Show</h3>
+            <div className="v-opts">{FILTERS.map((o) => <button key={o.v} type="button" className={`v-opt${f === o.v ? " is-on" : ""}`} aria-pressed={f === o.v} onClick={() => setF(o.v)}>{o.label}</button>)}</div>
+            <h3>Sort by</h3>
+            <div className="v-opts">{SORTS.map((o) => <button key={o.v} type="button" className={`v-opt${sort === o.v ? " is-on" : ""}`} aria-pressed={sort === o.v} onClick={() => setSort(o.v)}>{o.label}</button>)}</div>
+            <p>&quot;Since disclosed&quot; is what you could have earned buying on the day the trade became public. Estimates from disclosed ranges.</p>
+            <button type="button" className="v-btn v-btn--gold" onClick={() => setSheet(false)}>Done</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function TradesPage() {
+  return <Suspense fallback={<div className="v-stack"><Skeleton n={4} /></div>}><Trades /></Suspense>;
+}
