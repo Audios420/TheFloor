@@ -120,7 +120,32 @@ server. Copy a dump elsewhere now and then for that.
   `/oauth/authorize`, `/oauth/token`. To cut every connector off: `docker compose exec db psql -U floor -d floor -c "DELETE FROM oauth_clients"`.
 - **Static token (Claude Code and other header-capable clients):** `MCP_TOKEN` in `.env`. Empty turns this route off.
 
-Tools: `latest_trades`, `search_members`, `member_profile`, `leaderboard`, `stock_activity`, `my_alerts`, `my_portfolios`.
+Tools (all read-only; `web/lib/mcp.ts` and `web/lib/mcp-v2.ts`):
+
+| Tool | What it returns |
+|---|---|
+| `latest_trades` | Newest disclosures, with search, filters and any context flags |
+| `search_members` | Members by name: slug, party, state, chamber, trade count |
+| `member_profile` | Committees, estimated portfolio and returns vs the S&P 500, holdings, sectors, recent trades |
+| `analyze_member` | Everything needed to analyze one member, plus writing instructions |
+| `member_accounts` | Trades by account owner (self, spouse, joint, child) over 12 months |
+| `cluster_buys` | Tickers several members bought within 30 days |
+| `top_traders` | Members ranked by how copying their buys from the disclosure date did |
+| `leaderboard` | Best returns, most active, latest filers, biggest trades |
+| `top_floor_scores` | Recent buys ranked by Floor Score (beta), with reasons and flags |
+| `flagged_trades` | Trades with context flags, each with a plain sentence and its caveat |
+| `stock_activity` | One ticker: latest price, buys vs sells, recent trades |
+| `company_context` | One company: lobbying, federal contracts, earnings dates, insider buys, flagged trades |
+| `options_trades` | Calls and puts with strike and expiry where filed |
+| `money_flow` | Net buying minus selling by sector over 30 or 90 days |
+| `upcoming_hearings` | Scheduled committee hearings, with witness organizations |
+| `my_alerts` | Your alert notifications, follows and watched tickers |
+| `my_portfolios` | Your paper-trading mirrors |
+
+Prompts: `analyze-member`, `congress-opportunities`.
+
+The server speaks plain MCP, so any MCP client can use it, not only Claude: point the client at the URL above and give
+it the static token as a bearer header, or let it run the OAuth flow if it supports remote connectors.
 
 Add it to Claude Code (on your own machine):
 
