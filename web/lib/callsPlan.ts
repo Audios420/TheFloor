@@ -22,13 +22,14 @@ const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
 const at = (d: string) => Date.parse(d + "T12:00:00Z");
 
 /** An https address with a plain host name, or null. Filing addresses are untrusted, so check again before showing. */
-export function safeLink(u: string | null | undefined): { url: string; host: string } | null {
+export function safeLink(u: string | null | undefined): { url: string; host: string; home: boolean } | null {
   if (!u || u.length > 300 || !u.startsWith("https://")) return null;
   try {
     const p = new URL(u);
     if (p.protocol !== "https:" || p.username || p.password || p.port) return null;
     if (!/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(p.hostname)) return null;
-    return { url: p.href, host: p.hostname.replace(/^www\./, "") };
+    // A bare home page says nothing about the call, so the page offers it as the company's site, not as "Listen".
+    return { url: p.href, host: p.hostname.replace(/^www\./, ""), home: (p.pathname === "/" || p.pathname === "") && !p.search };
   } catch {
     return null;
   }

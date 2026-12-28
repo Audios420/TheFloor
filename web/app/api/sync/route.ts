@@ -3,18 +3,20 @@
 import { NextResponse } from "next/server";
 import { one, q } from "@/lib/db";
 import { currentUser } from "@/lib/users";
+import { sourceIssues, sources } from "@/lib/v2/sources";
 
 export const dynamic = "force-dynamic";
 
 async function status() {
-  const [lock, run, request, lastOk] = await Promise.all([
+  const [lock, run, request, lastOk, src] = await Promise.all([
     // The worker holds advisory lock 777 for the whole sync, so this is true only while one is really running.
     one<{ running: boolean }>(`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objid = 777 AND granted) AS running`),
     one(`SELECT id, kind, status, stage, progress, started_at, finished_at FROM sync_runs ORDER BY id DESC LIMIT 1`),
     one(`SELECT id, status, requested_at, picked_at, finished_at, run_id FROM sync_requests ORDER BY id DESC LIMIT 1`),
     one(`SELECT max(finished_at) AS at FROM sync_runs WHERE status = 'ok'`),
+    sources(),
   ]);
-  return { running: !!lock?.running, run, request, last_ok: lastOk?.at || null };
+  return { running: !!lock?.running, run, request, last_ok: lastOk?.at || null, sources: sourceIssues(src) };
 }
 
 export async function GET() {

@@ -6,8 +6,10 @@ import { accountsFor, events, orders, spyNow, summary } from "./paper";
 import { feedRows } from "./feed";
 import { SCORE_NOTE, scoreContext } from "./v2/score";
 import { withScores } from "./v2/withScores";
+import { topScores } from "./v2/topScores";
 import { attachFlags } from "./v2/flags";
 import { moneyFlow } from "./v2/flow";
+import { chamberLine } from "./v2/sources";
 import { FLAG_CAVEAT, FLAG_LABEL, FLAGS_NOTE, flagText, type TradeFlag } from "@/components/v2/flags";
 
 type Json = Record<string, unknown>;
@@ -48,7 +50,8 @@ export const V2_TOOLS: McpTool[] = [
     description: "Recent bullish buys (shares or calls) ranked by Floor Score (beta, 1-99), with the reasons behind each score " +
       "(cluster, top_trader, size, first_position, direct, committee, fast_filer, ran_up) and any context flags. " +
       "Use it to find the buys most worth researching right now. Context flags are shown but do not change the score. " +
-      "Buys filed more than 90 days after the trade get no score and are left out (they are late filings, too old to act on).",
+      "Buys filed more than 90 days after the trade get no score and are left out (they are late filings, too old to act on). " +
+      "A filing with many scored buys comes back once, for its best buy, with filing_group.count saying how many it holds.",
     inputSchema: {
       type: "object",
       properties: {
@@ -61,15 +64,15 @@ export const V2_TOOLS: McpTool[] = [
     run: async (a) => {
       const days = clamp(a.disclosed_within_days, 7, 120, 60);
       const min = clamp(a.min_score, 1, 99, 50);
-      const f = a.chamber === "senate" || a.chamber === "house" ? a.chamber : "buy";
-      const [ctx, rows] = await Promise.all([scoreContext(), feedRows({ f, sort: "new", query: "", limit: 1000, offset: 0 })]);
-      const cutoff = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
-      const scored = (await withScores(rows.filter((r: any) => r.disclosure_date >= cutoff), ctx))
-        .filter((r) => r.floor_score !== null && r.floor_score >= min)
-        .sort((x, y) => (y.floor_score! - x.floor_score!) || String(y.disclosure_date).localeCompare(String(x.disclosure_date)))
+      const f = a.chamber === "senate" || a.chamber === "house" ? a.chamber : "all";
+      // Every buy in the window is ranked; a filing with many scored buys comes back once, with filing_group.
+      const scored = (await topScores({ f, days }))
+        .filter((r) => r.floor_score! >= min)
         .slice(0, clamp(a.limit, 1, 50, 15));
       const withFlags = await attachFlags(scored);
-      return { trades: shape(withFlags), score_note: SCORE_NOTE, flag_caveats: caveatsFor(withFlags), note: NOTE };
+      // When a chamber's trades aren't loading (the Senate's site refusing the server, say), the answer says so.
+      const data_note = f === "all" ? null : await chamberLine(f === "senate" ? "Senate" : "House");
+      return { trades: shape(withFlags), ...(data_note ? { data_note } : {}), score_note: SCORE_NOTE, flag_caveats: caveatsFor(withFlags), note: NOTE };
     },
   },
   {

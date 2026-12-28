@@ -21,10 +21,10 @@ export interface ScoreInput {
 
 export interface Scored { floor_score: number | null; reasons: ScoreReason[] }
 
-const WEIGHT: Record<ScoreReason, number> = {
+export const WEIGHT: Record<ScoreReason, number> = {
   cluster: 22, top_trader: 22, size: 10, first_position: 8, direct: 8, committee: 10, fast_filer: 8, ran_up: -12,
 };
-const BASE = 28;
+export const BASE = 28;
 
 /** For each ticker with a current cluster, the trade dates the cluster spans (first and last buy in its 30-day window). */
 export interface ScoreContext { clusters: Map<string, { first: string; last: string }>; topTraders: Set<number> }
@@ -76,3 +76,19 @@ export function scoreOne(t: ScoreInput, ctx: ScoreContext): Scored {
 export function scoreAll<T extends ScoreInput>(rows: T[], ctx: ScoreContext): (Omit<T, "member_id"> & Scored)[] {
   return rows.map(({ member_id, ...r }) => ({ ...(r as any), ...scoreOne({ member_id, ...r } as ScoreInput, ctx) }));
 }
+
+/** How a trade's Floor Score adds up, for its own page: the base, each signal's points, and why there's none. */
+export interface ScorePart { reason: ScoreReason | "base"; points: number }
+export interface ScoreBreakdown { parts: ScorePart[]; total: number | null; none?: string }
+
+/** Each signal's points, the base first, and the total as shown (kept within 1 to 99). */
+export function breakdown(t: { type: string; option_kind?: string | null; trade_date?: string | null; disclosure_date?: string | null }, reasons: ScoreReason[], score: number | null): ScoreBreakdown {
+  if (t.type !== "buy") return { parts: [], total: null, none: "Only buys get a Floor Score. A sale says less about what a member expects." };
+  if (t.option_kind === "put") return { parts: [], total: null, none: "A bought put is a bet against the stock, so it gets no Floor Score." };
+  const lag = filingLag(t);
+  if (lag !== null && lag > MAX_LAG_DAYS)
+    return { parts: [], total: null, none: `Filed ${Math.round(lag)} days after the trade, more than ${MAX_LAG_DAYS}, so it gets no Floor Score: it's too old to act on.` };
+  const parts: ScorePart[] = [{ reason: "base", points: BASE }, ...reasons.map((r) => ({ reason: r, points: WEIGHT[r] }))];
+  return { parts, total: score };
+}
+

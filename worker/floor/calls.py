@@ -25,6 +25,7 @@ from datetime import date, datetime, time, timedelta
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from .db import kv_get, kv_set
 from .net import PoliteSession
 
 log = logging.getLogger(__name__)
@@ -67,6 +68,10 @@ ZONE_NAMES = {"e": "ET", "c": "CT", "m": "MT", "p": "PT"}
 CALL_WORDS = re.compile(r"conference call|earnings call|teleconference|webcast|audio cast|audiocast", re.I)
 RESULTS_WORDS = re.compile(r"quarter|results|earnings|fiscal", re.I)
 MEETING_WORDS = re.compile(r"annual meeting of (?:share|stock)holders|annual meeting", re.I)
+# A replay's sentence ("a replay will be available until October 29 at 11:59 p.m.") names a date that isn't the call.
+REPLAY_WORDS = re.compile(r"\breplay|rebroadcast|\barchived?\b|playback|on[- ]demand", re.I)
+UNTIL_WORDS = re.compile(r"\b(?:until|through|thru|ending|expir(?:es|ing)(?: on)?|no later than)\s+"
+                         r"(?:(?:approximately\s+)?\d{1,2}(?::\d{2})?\s*[ap]\.?\s?m\.?[^;!?]{0,20}?)?$", re.I)
 HELD_WORDS = re.compile(r"will be held|to be held|is scheduled|will take place|will be conducted|will hold", re.I)
 
 
@@ -130,14 +135,74 @@ def first_url(window: str) -> str | None:
     return None
 
 
+IR_PATH = re.compile(r"(?:^|[/._-])(?:ir|investors?|investor-relations|webcasts?|events?|earnings|results|presentations?|"
+                     r"quarterly|financial-information|news-events)(?:$|[/._-])", re.I)
+IR_HOSTS = {"investor", "investors", "ir", "events", "event", "edge", "webcast", "webcasts", "viavid", "onlinexperiences",
+            "event.choruscall", "app", "register"}
+
+
+def is_home(u: str | None) -> bool:
+    """A bare company home page ("https://www.jpmorganchase.com"), which says nothing about the call."""
+    if not u:
+        return False
+    p = urlsplit(u)
+    return p.path in ("", "/") and not p.query
+
+
+def url_rank(u: str) -> int:
+    """2 for an investor-relations or webcast page, 1 for another page on a site, 0 for a bare home page."""
+    p = urlsplit(u)
+    host = (p.hostname or "").lower()
+    if host.split(".")[0] in IR_HOSTS or IR_PATH.search(p.path):
+        return 2
+    return 0 if is_home(u) else 1
+
+
+def best_url(near: str, window: str, doc: str) -> str | None:
+    """The best page for the call: an investor-relations or webcast address near the mention, then one anywhere in the
+    press release, then any other page near the mention. A bare home page only when nothing else is named."""
+    seen: list[str] = []
+    for part in (near, window):
+        for m in URL_RE.finditer(part):
+            u = safe_url(m.group(0))
+            if u and u not in seen:
+                seen.append(u)
+    best = max(seen, key=url_rank, default=None)  # max keeps the first of equal rank, so nearer wins a tie
+    if best and url_rank(best) == 2:
+        return best
+    for m in URL_RE.finditer(doc):
+        u = safe_url(m.group(0))
+        if u and url_rank(u) == 2:
+            return u
+    return best
+
+
 # ---- Finding events in a document ------------------------------------------------------------------------------
+
+def _ends_something(text: str, at: int) -> bool:
+    """A date or time that closes a period ("available until October 29 at 11:59 p.m."), not one that starts an event."""
+    return bool(UNTIL_WORDS.search(text[max(0, at - 60):at]))
+
+
+def _sentence(text: str, a: int, b: int) -> str:
+    """The sentence around text[a:b], at most a few hundred characters each way."""
+    lo = text.rfind(". ", max(0, a - 300), a)
+    hi = text.find(". ", b, min(len(text), b + 300))
+    return text[(lo + 2 if lo >= 0 else max(0, a - 300)):(hi if hi >= 0 else min(len(text), b + 300))]
+
+
+def is_replay(text: str, a: int, b: int) -> bool:
+    """A mention of the call that is about its replay or archive, not the live call."""
+    s = _sentence(text, a, b)
+    return bool(REPLAY_WORDS.search(s)) and not re.search(r"\blive\b", s, re.I)
+
 
 def _event(window: str, anchor: int, filed: date, lo: date, hi: date) -> dict | None:
     """The date (and time) nearest the anchor in a window, if it falls between lo and hi."""
     best = None
     for m in DATE_RE.finditer(window):
         d = parse_date(m, filed)
-        if d and lo <= d <= hi:
+        if d and lo <= d <= hi and not _ends_something(window, m.start()):
             dist = abs(m.start() - anchor)
             if best is None or dist < best[0]:
                 best = (dist, d, m)
@@ -148,7 +213,8 @@ def _event(window: str, anchor: int, filed: date, lo: date, hi: date) -> dict | 
             return None
     _, d, m = best
     pos = m.start() if m else anchor
-    t = min(TIME_RE.finditer(window), key=lambda x: abs(x.start() - pos), default=None)
+    t = min((x for x in TIME_RE.finditer(window) if not _ends_something(window, x.start())),
+            key=lambda x: abs(x.start() - pos), default=None)
     out = {"event_date": d, "time_text": None, "starts_at": None}
     if t and abs(t.start() - pos) < 200:
         tm, z = parse_time(t)
@@ -163,6 +229,8 @@ def find_calls(doc: str, filed: date) -> list[dict]:
     t = text_of(doc)
     found: dict[date, dict] = {}
     for k in CALL_WORDS.finditer(t):
+        if is_replay(t, k.start(), k.end()):
+            continue
         a, b = max(0, k.start() - 350), min(len(t), k.end() + 450)
         window = t[a:b]
         if not RESULTS_WORDS.search(window):
@@ -170,7 +238,7 @@ def find_calls(doc: str, filed: date) -> list[dict]:
         ev = _event(window, k.start() - a, filed, filed - timedelta(days=3), filed + timedelta(days=120))
         if not ev:
             continue
-        ev["url"] = first_url(t[k.start():min(len(t), k.end() + 700)]) or first_url(window)
+        ev["url"] = best_url(t[k.start():min(len(t), k.end() + 700)], window, t)
         prev = found.get(ev["event_date"])
         # Keep the richest reading of the same call (with a time and a link beats one without).
         if not prev or (bool(ev["time_text"]) + bool(ev["url"])) > (bool(prev["time_text"]) + bool(prev["url"])):
@@ -243,11 +311,29 @@ def save(c, ticker: str, ev: dict, f: dict) -> None:
               {**ev, "t": ticker, "acc": f["accession"], "src": f["src"], "filed": f["filed"]})
 
 
+RULES_VERSION = "2"  # bump when find_calls changes, so the stored calls are read again with the new rules
+
+
+def cleanup(c) -> int:
+    """Once per RULES_VERSION: drop the earnings calls read with older rules (a replay's end time stored as a call, a
+    bare home page as its link) and mark their filings unread, so the next sync reads them again. Annual meetings stay."""
+    if kv_get(c, "calls_rules") == RULES_VERSION:
+        return 0
+    n = c.execute("DELETE FROM company_events WHERE kind = 'earnings_call'").rowcount
+    c.execute("UPDATE event_filings SET parsed_at = NULL, found = NULL, tries = 0 WHERE form <> 'DEF 14A'")
+    kv_set(c, "calls_rules", RULES_VERSION)
+    return n
+
+
 def sync(c, s: PoliteSession, since: date, budget: int = 300) -> dict:
     """Read the documents of noted filings, newest first, at most `budget` requests a run."""
     if not user_agent():
         return {"skipped": "no SEC_USER_AGENT"}
     out = {"filings": 0, "calls": 0, "meetings": 0, "errors": 0}
+    cleared = cleanup(c)
+    if cleared:
+        out["cleared_for_reread"] = cleared
+        c.commit()
     used = 0
     todo = c.execute("""SELECT * FROM event_filings WHERE parsed_at IS NULL AND tries < %s ORDER BY filed DESC LIMIT %s""",
                      (MAX_TRIES, budget)).fetchall()

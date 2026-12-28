@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { feedRows, isSort } from "@/lib/feed";
 import { scoreContext } from "@/lib/v2/score";
 import { withScores } from "@/lib/v2/withScores";
+import { topScores } from "@/lib/v2/topScores";
 import { attachFlags } from "@/lib/v2/flags";
+import { chamberLine } from "@/lib/v2/sources";
 
 export const dynamic = "force-dynamic";
 
@@ -16,19 +18,17 @@ export async function GET(req: NextRequest) {
   const sort = sp.get("sort") || "new";
   const query = (sp.get("q") || "").trim().slice(0, 60);
   const offset = Math.max(0, Math.min(5000, Number(sp.get("offset")) || 0));
-  const ctx = await scoreContext();
+  // Said on the first page of a Senate or House view when that chamber's trades aren't loading.
+  const note = offset === 0 && (f === "senate" || f === "house") ? await chamberLine(f === "senate" ? "Senate" : "House") : null;
   if (sort === "score") {
-    // Highest score first among buys disclosed lately (scores rest on recent signals).
-    const rows = await feedRows({ f: f === "sell" ? "sell" : f, sort: "new", query, limit: 800, offset: 0 });
-    const cutoff = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
-    const scored = (await withScores(rows.filter((r: any) => r.disclosure_date >= cutoff), ctx))
-      .filter((r) => r.floor_score !== null)
-      .sort((a, b) => (b.floor_score! - a.floor_score!) || String(b.disclosure_date).localeCompare(String(a.disclosure_date)));
+    // Highest score first among all buys disclosed in the last 60 days (scores rest on recent signals). Sells have no score.
+    if (f === "sell") return NextResponse.json({ trades: [], more: false, next: 0, note: "Sells have no Floor Score, so this list is empty. Pick another sort to see sells." });
+    const scored = await topScores({ f, query, days: 60 });
     const page = scored.slice(offset, offset + PAGE);
-    return NextResponse.json({ trades: await attachFlags(page), more: offset + PAGE < scored.length, next: offset + PAGE });
+    return NextResponse.json({ trades: await attachFlags(page), more: offset + PAGE < scored.length, next: offset + PAGE, note });
   }
   if (!isSort(sort)) return NextResponse.json({ error: "bad sort" }, { status: 400 });
-  const rows = await feedRows({ f, sort, query, limit: PAGE + 1, offset });
+  const [rows, ctx] = await Promise.all([feedRows({ f, sort, query, limit: PAGE + 1, offset }), scoreContext()]);
   const trades = await withScores(rows.slice(0, PAGE), ctx);
-  return NextResponse.json({ trades: await attachFlags(trades), more: rows.length > PAGE, next: offset + PAGE });
+  return NextResponse.json({ trades: await attachFlags(trades), more: rows.length > PAGE, next: offset + PAGE, note });
 }

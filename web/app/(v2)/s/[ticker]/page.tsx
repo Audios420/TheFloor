@@ -15,6 +15,8 @@ interface StockT { id: number; type: "buy" | "sell" | "exchange"; amount_low: nu
 interface Fin { period: string; period_end: string; cash: number | null; debt: number | null; revenue: number | null; net_income: number | null }
 interface Stock { ticker: string; name: string; sector: string; industry: string | null; prices: Candle[]; trades: StockT[]; watching: boolean;
   earnings?: string[]; financials?: Fin[]; calls?: Calls;
+  /** Why a panel is empty: still loading, or the company has none (lib/v2/gapsCore.ts). */
+  gaps?: { financials?: string; calls?: string; earnings?: string };
   lobbying?: { year: number; quarter: number; amount: number; filings: number; issues: string[] }[];
   contracts?: { q_start: string; amount: number }[] }
 
@@ -115,7 +117,7 @@ const longDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "sho
 function CallRow({ c, past }: { c: CallItem; past?: boolean }) {
   // A past meeting's page is for that year's meeting only, so it isn't offered afterwards.
   const link = past && c.kind === "annual_meeting" ? null : safeLink(c.url);
-  const action = past ? "Replay page" : c.status === "estimated" ? "Investor page" : c.kind === "annual_meeting" ? "Meeting page" : "Listen";
+  const action = link?.home ? "Company site" : past ? "Replay page" : c.status === "estimated" ? "Investor page" : c.kind === "annual_meeting" ? "Meeting page" : "Listen";
   const when = longDay.format(new Date(c.date + "T12:00:00Z")) + (c.time ? ` · ${c.time}` : "");
   return (
     <div className="v-call">
@@ -134,7 +136,17 @@ function CallRow({ c, past }: { c: CallItem; past?: boolean }) {
   );
 }
 
-/** Upcoming and past earnings calls and annual meetings. Hidden when nothing is known. */
+/** A panel with nothing in it, saying why. */
+function EmptyPanel({ title, why }: { title: string; why: string }) {
+  return (
+    <div className="v-card v-panel">
+      <div className="v-panel__head"><h3>{title}</h3></div>
+      <p className="v-note" style={{ marginTop: 0 }}>{why}</p>
+    </div>
+  );
+}
+
+/** Upcoming and past earnings calls and annual meetings. */
 function CallsPanel({ calls }: { calls: Calls }) {
   if (!calls.upcoming.length && !calls.past.length) return null;
   return (
@@ -227,11 +239,12 @@ export default function StockPage() {
               <span><i style={{ background: "var(--down)", height: 7, width: 7, borderRadius: 4 }} />Sells</span>
               {earnings.length > 0 && <span><i className="v-key-earn" />Earnings</span>}
             </div>
-            <p className="v-note">{range === 1 ? "5-minute candles for the latest trading day, 9:30 AM to 4 PM New York time." : range === 7 ? "30-minute candles for the last five trading days, regular hours only." : "Daily candles from the day's open, high, low and close."}{prices.some((p) => p.volume) ? " Volume is below." : ""}{intraday && liveData?.volume_note ? " " + liveData.volume_note : ""} Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : ""}</p>
+            <p className="v-note">{range === 1 ? "5-minute candles for the latest trading day, 9:30 AM to 4 PM New York time." : range === 7 ? "30-minute candles for the last five trading days, regular hours only." : "Daily candles from the day's open, high, low and close."}{prices.some((p) => p.volume) ? " Volume is below." : ""}{intraday && liveData?.volume_note ? " " + liveData.volume_note : ""} Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : !intraday && s.gaps?.earnings ? " Earnings dates: " + s.gaps.earnings : ""}</p>
           </div>
           <PaperTrade ticker={s.ticker} />
-          {!!s.financials?.length && <Financials rows={s.financials} />}
-          {s.calls && <CallsPanel calls={s.calls} />}
+          {s.financials?.length ? <Financials rows={s.financials} /> : s.gaps?.financials ? <EmptyPanel title="Company finances" why={s.gaps.financials} /> : null}
+          {s.calls && (s.calls.upcoming.length || s.calls.past.length) ? <CallsPanel calls={s.calls} />
+            : s.gaps?.calls ? <EmptyPanel title="Shareholder calls" why={s.gaps.calls} /> : null}
           <div className="v-tiles">
             <div className="v-card v-tile"><b className="up">{buys.length}</b><small>Buys by Congress, 90 days</small></div>
             <div className="v-card v-tile"><b className="down">{sells.length}</b><small>Sells by Congress, 90 days</small></div>
