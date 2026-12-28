@@ -1,7 +1,8 @@
 // MCP tools for the v2 features: Floor Scores, context flags, account owners, money flow, options and company data.
-// Read-only, like the tools in mcp.ts. Each result says what its numbers can't show.
+// Read-only, like the tools in mcp.ts (paper_accounts reads paper trading; there is no tool that places an order). Each result says what its numbers can't show.
 import { plan, type EventRow } from "./callsPlan";
-import { one, q } from "./db";
+import { one, ownerId, q } from "./db";
+import { accountsFor, events, orders, spyNow, summary } from "./paper";
 import { feedRows } from "./feed";
 import { SCORE_NOTE, scoreContext } from "./v2/score";
 import { withScores } from "./v2/withScores";
@@ -228,6 +229,37 @@ export const V2_TOOLS: McpTool[] = [
       const rows = await q(`SELECT h.starts_at, h.chamber, h.committees, h.title, h.meeting_type, h.status, h.witness_orgs
         FROM hearings h WHERE ${where.join(" AND ")} ORDER BY h.starts_at LIMIT $${params.length}`, params);
       return { hearings: rows, note: "From Congress.gov committee schedules, which change often; check the committee's own page before relying on a date." };
+    },
+  },
+  {
+    name: "paper_accounts",
+    description: "The owner's paper trading accounts on the site (pretend money, nothing goes to a broker): value, cash, return since " +
+      "the account started against the S&P 500 (SPY price change), holdings with cost and gain, and recent orders, splits and dividends. " +
+      "Read-only: orders can only be placed on the site, by the owner, with a confirm step. Pass account_id for one account's orders.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account_id: { type: "integer", description: "One account's id, from an earlier call; leave out for all accounts" },
+        orders_limit: { type: "integer", minimum: 0, maximum: 200, default: 20 },
+      },
+    },
+    run: async (a) => {
+      const uid = await ownerId();
+      let rows = await accountsFor(uid);
+      if (a.account_id !== undefined) rows = rows.filter((r) => r.id === Number(a.account_id));
+      const spy = rows.length ? await spyNow(true) : null;
+      const n = clamp(a.orders_limit, 0, 200, 20);
+      const accounts = await Promise.all(rows.map(async (r) => ({
+        ...(await summary(r, true, spy)),
+        recent_orders: n ? await orders(r.id, n) : [],
+        splits_and_dividends: await events(r.id),
+      })));
+      return {
+        accounts,
+        note: "Pretend money. Returns are from the starting cash, including dividends; the S&P 500 figure is SPY's price change since the " +
+          "account started, without its dividends. Holdings are valued at the latest price (about 15 minutes behind) or the last close. " +
+          "Member-copying portfolios are in my_portfolios. Not investment advice.",
+      };
     },
   },
 ];

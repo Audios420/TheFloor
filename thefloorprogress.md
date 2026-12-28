@@ -284,6 +284,18 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     trade within 30 days of the cluster's own buys, not just the same ticker. Each sync also folds filers kept unmatched
     (no bioguide) into their member record when the name fits without titles ("Lucia Kay Ms McBath" is Lucy McBath),
     moving trades, filings, follows and the rest; `/api/status` reports how many filers are still unmatched.
+36. **Paper trading built in** (2026-12-28, branch `claude/paper-trading`). Pretend money only: nothing connects to a
+    brokerage, and the Alpaca keys stay for market data. Each user opens up to 10 accounts with their own starting cash,
+    and buys or sells whole shares from any stock page through a confirm sheet (price, its time and source, total). The
+    server fetches the price itself (`web/lib/paper.ts`) and fills in one locked transaction (`web/lib/paperOrders.ts`):
+    no spending past the cash, no selling past the holding, and a double tap (same confirm key) fills once. Market open:
+    the latest price if it's at most 30 minutes old, otherwise refused; market closed: the last regular close, unless
+    it's more than five days old. Money is NUMERIC and summed in SQL. Accounts show return against SPY's price change
+    since they started, and can be renamed, started over or deleted. Each sync applies splits (fractions paid in cash
+    at the day's close) and dividends (credited on the ex-date) from Yahoo, once each, to the shares held before the
+    ex-date (`worker/floor/paper.py`). Trade cards have "Copy trade", which opens a prefilled order. `/paper` holds both
+    these accounts and the member-copying portfolios (moved from You, data unchanged). MCP `paper_accounts` reads them;
+    there is no trading tool. New tables only: `paper_accounts`, `paper_positions`, `paper_orders`, `paper_events`.
 
 ## Server status (2026-12-27)
 

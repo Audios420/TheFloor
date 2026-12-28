@@ -34,3 +34,5 @@ cd worker && pip install -r requirements.txt && pytest -q -m "not slow"   # pars
 - Design (v2, `app/(v2)`): "The Chamber after dark": navy #070A12, marble text #EDEAE2, gold #D4A64A for the Floor Score and signals,
   Instrument Serif for titles and figures, Inter for text, JetBrains Mono for tickers. CSS motion only, respect prefers-reduced-motion, 44px tap targets.
   The classic screens were removed (Dec 2026); `/classic` redirects to Today. Settings live on the You screen.
+- Paper trading (`/paper`, `web/lib/paper*.ts`, `worker/floor/paper.py`) is pretend money only: never add a call to a brokerage or an
+  order through MCP. The server fetches every fill price; never accept one from the page. Keep money in NUMERIC and do the arithmetic in SQL.
