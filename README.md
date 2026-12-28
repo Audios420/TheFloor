@@ -5,6 +5,8 @@ STOCK Act. It's for one person, sits behind one login, and costs $0 to run: no p
 
 **Live at:** https://thefloor.rekit.tech
 
+**Setting up a new server?** Follow [DEPLOY.md](DEPLOY.md), written so a person or a server agent can run it step by step.
+
 ## What's running
 
 | Container   | What it does |
