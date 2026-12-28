@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import Chamber, { GOLD_AT, type Seat } from "@/components/v2/Chamber";
+import { GOLD_AT, type Seat } from "@/components/v2/Chamber";
+import Gallery from "@/components/v2/Gallery";
 import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
 import ClusterCard, { type Cluster } from "@/components/v2/ClusterCard";
 import MoneyFlow from "@/components/v2/MoneyFlow";
@@ -39,12 +40,12 @@ export default function TodayPage() {
         <div className="v-health" role="status"><b>Data health</b>{status.issues.map((t) => <div key={t}>{t}</div>)}</div>
       )}
       <ErrorLine text={error} />
-      <div className="v-hero">
-        {data ? <Chamber seats={data.chamber} /> : <div className="v-skel" style={{ height: 190, margin: "0 16px" }} />}
+      <div className="v-hero v-hero--gallery">
+        {data ? <Gallery seats={data.chamber} /> : <div className="v-skel" style={{ height: 240, margin: "0 8px" }} />}
         <div className="v-legend">
-          <span><i style={{ background: "var(--dem)" }} />Traded this week</span>
+          <span><i style={{ background: "var(--dem)" }} />Democrat traded</span>
+          <span><i style={{ background: "var(--rep)" }} />Republican traded</span>
           <span><i style={{ background: "var(--gold)" }} />Floor Score {GOLD_AT}+</span>
-          <span><i style={{ background: "var(--sec)", opacity: 0.4 }} />No trades</span>
         </div>
         <div className="v-stats">
           <Stat n={data?.stats.trades} label="trades disclosed" />
