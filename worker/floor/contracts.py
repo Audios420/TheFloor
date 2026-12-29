@@ -53,8 +53,8 @@ def add_quarters(d: date, n: int) -> date:
 def sync(c, s: PoliteSession, since: date, budget: int = 400) -> dict:
     """Awards per quarter for companies traded since `since`, refreshed weekly per company.
 
-    USAspending can take 10 seconds an answer, so a sync stops asking after CONTRACTS_MINUTES (0 = no limit). Each company
-    is saved as it's read, and the next sync carries on: companies never read first, then the ones read longest ago."""
+    USAspending can take 10 seconds an answer, so a run (floor/outside.py) stops asking after CONTRACTS_MINUTES (0 = no limit). Each company
+    is saved as it's read, and the next run carries on: companies never read first, then the ones read longest ago."""
     if not enabled():
         return {"skipped": "USASPENDING_ENABLED=0"}
     minutes = float(os.environ.get("CONTRACTS_MINUTES", "10") or 0)

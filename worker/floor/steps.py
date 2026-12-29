@@ -29,6 +29,7 @@ def outcome(out: dict | None) -> dict:
 
 
 def record(c, results: dict) -> dict:
+    c.execute("SELECT pg_advisory_xact_lock(424243)")  # one writer at a time: this rewrites the whole value
     st = kv_get(c, KEY)
     st = dict(st) if isinstance(st, dict) else {}
     now = datetime.now(timezone.utc).isoformat()

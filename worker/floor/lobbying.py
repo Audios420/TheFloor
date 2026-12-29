@@ -16,12 +16,13 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 from datetime import date
 
 from .db import kv_get, kv_set
 from .flagstore import replace_flags
 from .names import company_name, core_name, exact_name, stripped, words
-from .net import PoliteSession
+from .net import PoliteSession, stop_time
 
 log = logging.getLogger(__name__)
 
@@ -85,11 +86,13 @@ def reread_renamed(c, companies: list[dict]) -> int:
 
 
 def sync(c, s: PoliteSession, since: date, budget: int = 300) -> dict:
-    """Fetch reports for traded companies, a company-year at a time (the current year again after 30 days)."""
+    """Fetch reports for traded companies, a company-year at a time (the current year again after 30 days), until the
+    request budget or OUTSIDE_MINUTES is used up; the next run carries on."""
     if not enabled():
         return {"skipped": "LDA_ENABLED=0"}
     key = os.environ.get("LDA_API_KEY") or None
     headers = {"Authorization": f"Token {key}"} if key else {}
+    stop = stop_time()
     used, failed, out = 0, 0, {"companies": 0, "quarters": 0, "errors": 0}
     todo = c.execute("""
         SELECT t.ticker, max(s.name) AS name FROM trades t JOIN securities s ON s.ticker = t.ticker
@@ -112,7 +115,7 @@ def sync(c, s: PoliteSession, since: date, budget: int = 300) -> dict:
                 continue
             filings, url, params = [], API, {"client_name": query, "filing_year": year, "page_size": 25}
             try:
-                while url and used < budget:
+                while url and used < budget and time.monotonic() < stop:
                     resp = s.get(url, params=params, headers=headers)
                     used += 1
                     resp.raise_for_status()
@@ -127,7 +130,7 @@ def sync(c, s: PoliteSession, since: date, budget: int = 300) -> dict:
                     raise
                 continue
             failed = 0
-            if url:  # budget ran out mid-company: try again next sync
+            if url:  # budget or time ran out mid-company: try again next run
                 break
             rows = quarter_rows(filings, core, exact)
             c.execute("DELETE FROM lobbying WHERE ticker = %s AND year = %s", (r["ticker"], year))
@@ -141,7 +144,7 @@ def sync(c, s: PoliteSession, since: date, budget: int = 300) -> dict:
             out["quarters"] += len(rows)
             c.commit()
         out["companies"] += out["errors"] == errors  # one that couldn't be read isn't counted as done
-        if used >= budget:
+        if used >= budget or time.monotonic() >= stop:
             out["budget_hit"] = True
             break
     out["requests"] = used

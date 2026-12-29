@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from bisect import bisect_left
 from datetime import date, datetime, timedelta
 
+from .db import kv_get, kv_set
 from .flagstore import replace_flags
 from .names import core_name, mentions
-from .net import PoliteSession
+from .net import PoliteSession, stop_time
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +27,8 @@ API = "https://api.congress.gov/v3"
 HEARING_DAYS = 30
 TYPES = {"Hearing", "Markup"}
 SENATE_TYPES = TYPES | {"Meeting"}  # Congress.gov lists every Senate meeting, hearings included, as "Meeting"
+MAX_ERRORS = 5   # in a row: the site is down or refusing, so leave the rest for later
+FAILED_KEY = "hearings_failed"   # kv: {event id: the update time that failed}
 DEAD = {"Canceled", "Cancelled", "Postponed"}
 
 
@@ -83,14 +87,20 @@ def save_meeting(c, row: dict) -> None:
 
 
 def sync(c, s: PoliteSession, since: date, budget: int = 1500) -> dict:
-    """Fetch meetings of every Congress since `since`, refetching only new or changed ones, at most `budget` details."""
+    """Fetch meetings of every Congress since `since`, refetching only new or changed ones, at most `budget` details and
+    OUTSIDE_MINUTES of them (Congress.gov took about 4 seconds an answer in Dec 2026).
+
+    Newest Congress first, and within it the latest changed first, so new and moved hearings never wait behind the backlog.
+    A meeting that failed before goes last, so a few bad ones can't use up every run."""
     key = api_key()
     if not key:
         return {"skipped": "no CONGRESS_API_KEY or DATA_GOV_API_KEY"}
     known = {r["event_id"]: r["api_updated"] for r in c.execute("SELECT event_id, api_updated FROM hearings")}
     out = {"listed": 0, "fetched": 0, "errors": 0}
-    todo: list[tuple[str, str | None]] = []   # address, and the list's own update time
+    failed_before = kv_get(c, FAILED_KEY) or {}
+    todo: list[tuple[str, str, str | None]] = []   # event id, address, and the list's own update time
     for congress in congresses(since, date.today()):
+        changed = []
         for chamber in ("house", "senate"):
             offset = 0
             while True:
@@ -104,11 +114,18 @@ def sync(c, s: PoliteSession, since: date, budget: int = 1500) -> dict:
                     out["listed"] += 1
                     eid = str(it.get("eventId"))
                     if known.get(eid) != it.get("updateDate"):
-                        todo.append((it.get("url") or f"{API}/committee-meeting/{congress}/{chamber}/{eid}", it.get("updateDate")))
+                        changed.append((eid, it.get("url") or f"{API}/committee-meeting/{congress}/{chamber}/{eid}", it.get("updateDate")))
                 if len(items) < 250:
                     break
                 offset += 250
-    for url, updated in todo[:budget]:
+        todo += sorted(changed, key=lambda x: x[2] or "", reverse=True)
+    todo.sort(key=lambda x: x[0] in failed_before and failed_before[x[0]] == x[2])  # stable: keeps the order above
+    failed = {eid: u for eid, _, u in todo if eid in failed_before and failed_before[eid] == u}
+    stop, tried, in_a_row = stop_time(), 0, 0   # counted from after the lists, so every run reads some meetings
+    for eid, url, updated in todo[:budget]:
+        if time.monotonic() >= stop or in_a_row >= MAX_ERRORS:
+            break
+        tried += 1
         try:
             r = s.get(url.split("?")[0], params={"api_key": key, "format": "json"})
             r.raise_for_status()
@@ -119,12 +136,18 @@ def sync(c, s: PoliteSession, since: date, budget: int = 1500) -> dict:
             with c.transaction():  # a row the database turns down undoes itself, not the ones before it
                 save_meeting(c, row)
             out["fetched"] += 1
+            in_a_row = 0
+            failed.pop(eid, None)
         except Exception as e:  # one bad meeting shouldn't stop the rest
             out["errors"] += 1
+            in_a_row += 1
+            failed[eid] = updated
             log.warning("Committee meeting %s failed: %s", url, e)
-        if out["fetched"] % 100 == 0:
+        if tried % 25 == 0:
             c.commit()
-    out["left"] = max(0, len(todo) - budget)
+    # Failed ones aren't counted as left: they're tried again after the next sync, not on every run.
+    out["left"] = 0 if in_a_row >= MAX_ERRORS else sum(eid not in failed for eid, *_ in todo[tried:])
+    kv_set(c, FAILED_KEY, failed)
     c.commit()
     return out
 

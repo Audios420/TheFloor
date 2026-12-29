@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import random
 import time
 from urllib.parse import urlparse
@@ -13,6 +14,12 @@ from .redact import redact
 log = logging.getLogger(__name__)
 
 UA = "FloorReport/1.0 (personal, non-commercial STOCK Act disclosure tracker)"
+
+
+def stop_time() -> float:
+    """When an outside data step that starts now stops asking (time.monotonic). OUTSIDE_MINUTES, 0 = no limit."""
+    minutes = float(os.environ.get("OUTSIDE_MINUTES", "20") or 0)
+    return time.monotonic() + minutes * 60 if minutes else float("inf")
 
 
 class PoliteSession:

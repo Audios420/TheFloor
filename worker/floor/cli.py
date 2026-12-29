@@ -8,6 +8,7 @@
   stats       recompute leaderboard stats only
   ocr         OCR every scanned paper filing the current reader hasn't read yet (then refresh stats)
   outside     fetch hearings, insider purchases and PAC gifts (each needs its key), then rebuild context flags
+  outside-data the same in the background, only for sites that are due (cron, every 10 minutes; floor/outside.py)
   requests    run a Sync now request from the app if one is waiting (cron, every minute)
   scans       read scanned paper filings in the background, apart from the sync (cron, every 30 minutes)
   senate-file import a Senate trades file the owner uploaded and confirmed in Settings (cron, every minute)
@@ -68,11 +69,14 @@ def main(argv: list[str]) -> None:
             compute_all(c)
     elif cmd == "outside":
         db.migrate()
-        from .context import compute_all
-        from .sync import outside_data
-        with db.conn() as c:
-            print(outside_data(c))
-            print(compute_all(c), "context flags")
+        from .outside import run as outside
+        print(outside(force=True) or "The background job is reading them right now.")
+    elif cmd == "outside-data":
+        # Every 10 minutes from cron: outside sites, read apart from the sync (floor/outside.py). Quiet when none is due.
+        from .outside import run as outside
+        out = outside()
+        if out:
+            logging.info("Outside data: %s", out)
     elif cmd == "cron":
         db.migrate()
         # Fill columns a new release added (they would otherwise stay empty until the next 6-hourly sync).

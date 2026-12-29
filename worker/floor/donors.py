@@ -1,7 +1,8 @@
 """FEC: corporate PAC money to members' campaigns, and the donor context flag.
 
 Needs a free api.data.gov key (FEC_API_KEY, or DATA_GOV_API_KEY for one key across the FEC and Congress.gov). Without
-one the step is skipped. The FEC allows 1,000 requests an hour per key, so the first fill takes a few syncs.
+one the step is skipped. The FEC allows 1,000 requests an hour per key, so the first fill takes a while: each run
+stops at its request budget or OUTSIDE_MINUTES, and the next one (floor/outside.py) carries on.
 
 How a PAC is tied to a stock: the FEC lists each corporate PAC (organization type C) under its own name, such as
 "LOCKHEED MARTIN CORPORATION EMPLOYEES' POLITICAL ACTION COMMITTEE". A PAC counts for a company when its name starts with
@@ -17,11 +18,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from datetime import date
 
 from .flagstore import replace_flags
 from .names import company_name, core_name, words
-from .net import PoliteSession
+from .net import PoliteSession, stop_time
 
 log = logging.getLogger(__name__)
 
@@ -49,10 +51,10 @@ def pac_matches(pac_name: str, core: str) -> bool:
 
 class Fec:
     def __init__(self, s: PoliteSession, key: str, budget: int):
-        self.s, self.key, self.budget, self.used = s, key, budget, 0
+        self.s, self.key, self.budget, self.used, self.stop = s, key, budget, 0, stop_time()
 
     def get(self, path: str, **params) -> dict:
-        if self.used >= self.budget:
+        if self.used >= self.budget or time.monotonic() >= self.stop:
             raise BudgetSpent()
         self.used += 1
         r = self.s.get(API + path, params={"api_key": self.key, **params})

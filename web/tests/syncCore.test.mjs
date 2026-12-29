@@ -1,7 +1,7 @@
 // Tests for lib/v2/syncCore.ts: the You screen's lines on sync timings and background scans.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scansLine, timingLine } from "../lib/v2/syncCore.ts";
+import { outsideLine, scansLine, timingLine } from "../lib/v2/syncCore.ts";
 
 test("the last sync's time and its longest steps", () => {
   const t = { members: 4, house: 120, prices: 240, "outside: lobbying": 540, "outside: insiders": 200, "waiting for outside data": 300,
@@ -16,4 +16,14 @@ test("what the background scan reader is doing", () => {
   assert.match(scansLine({ running: false, left: 12 }), /^12 scanned paper filings wait to be read/);
   assert.equal(scansLine({ running: false, left: 0 }), "Every scanned paper filing has been read.");
   assert.equal(scansLine(null), null);
+});
+
+test("which outside sites still have a backlog", () => {
+  const ok = { behind: [], left: 0 };
+  assert.equal(outsideLine({ running: false, sites: { donors: { behind: ["donors"], left: 0 }, hearings: { behind: ["hearings"], left: 1234 }, contracts: ok } }),
+    "Still catching up in the background: committee hearings (1,234 left) and company PAC gifts. Older trades get their flags as this fills in.");
+  assert.match(outsideLine({ running: true, sites: { hearings: ok, "SEC filings": ok } }), /no backlog left/);
+  assert.match(outsideLine({ running: true, sites: null }), /^Reading hearings/);
+  assert.equal(outsideLine({ running: false, sites: null }), null);
+  assert.equal(outsideLine(null), null);
 });

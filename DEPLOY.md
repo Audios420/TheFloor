@@ -136,8 +136,9 @@ without quotes in `.env`. `APP_PASSWORD` must not contain `|` because of the `se
 | `DATA_GOV_API_KEY` | From api.data.gov | Hearings (Congress.gov) and company PAC gifts (FEC). Empty skips both. |
 | `SEC_USER_AGENT` | `Name email` | Insider buys (Form 4), earnings dates, company finances (XBRL), and earnings call and annual meeting dates (8-K press releases and proxy statements). Empty skips them all. |
 | `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY` | From the person's free Alpaca account (paper trading is enough) | The current price and the 1D and 1W charts on stock pages, about 15 minutes behind. Read by the web app only, never sent to the browser or logged. Only the owner sees Alpaca's prices, because its data is licensed to the account holder; other users, and everyone while these are empty, get Yahoo's. After setting them on a running server, `docker compose up -d web` reloads them. |
-| `HEARINGS_PER_SYNC`, `INSIDERS_PER_SYNC`, `FEC_PER_SYNC`, `FINANCIALS_PER_SYNC`, `CALLS_PER_SYNC`, `LDA_PER_SYNC`, `CONTRACTS_PER_SYNC` | Leave the defaults | Request budgets per sync, so the first fill spreads over a few syncs. |
-| `CONTRACTS_MINUTES` | `10` | Minutes a sync spends reading federal contracts (USAspending answers slowly); the next sync carries on. `0` removes the limit. |
+| `HEARINGS_PER_SYNC`, `INSIDERS_PER_SYNC`, `FEC_PER_SYNC`, `FINANCIALS_PER_SYNC`, `CALLS_PER_SYNC`, `LDA_PER_SYNC`, `CONTRACTS_PER_SYNC` | Leave the defaults | Request budgets per background run (`floor/outside.py`: after each sync, and every 10 minutes while a site has a backlog). |
+| `CONTRACTS_MINUTES` | `10` | Minutes a background run spends reading federal contracts (USAspending answers slowly); the next run carries on. `0` removes the limit. |
+| `OUTSIDE_MINUTES` | `20` | The same limit for hearings, PAC gifts and lobbying. |
 | `LDA_API_KEY` | Optional | A free lda.gov key raises the lobbying rate limit. |
 | `LDA_ENABLED`, `USASPENDING_ENABLED` | `1` | Lobbying and federal contracts. They need no key. `0` turns either off. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `ALERT_EMAIL_TO` | Optional | Email alerts. Leave `SMTP_HOST` empty for in-app alerts only. Port 465 uses SSL; any other port uses STARTTLS. |
@@ -194,7 +195,7 @@ the backfill finishes, members are about 535, and filings and trades are in the 
 **If it fails:** errors that name `efdsearch.senate.gov` or `disclosures-clerk.house.gov` are usually short outages, and
 the next sync retries them. To load again by hand: `docker compose exec worker python -m floor.cli backfill`. It's safe to re-run.
 
-The context-flag sources (hearings, insider buys, PAC gifts, lobbying, contracts, earnings) fill in over the next few 6-hourly syncs.
+The context-flag sources (hearings, insider buys, PAC gifts, lobbying, contracts, earnings) fill in in the background over the following day or so (Settings > Data says what is left).
 To start one now: `docker compose exec worker python -m floor.cli outside`.
 
 ### Step 9. Sign in and check

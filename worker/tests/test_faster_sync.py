@@ -47,15 +47,9 @@ def test_outside_sites_run_side_by_side_and_a_failure_stops_no_other(monkeypatch
         ("lobbying", (("lobbying", slow("lobbying"), "X_LDA", 7),), object),
         ("contracts", (("contracts", boom, "X_CON", 8),), object),
     ))
-    parts = []
-
-    class P:
-        def part(self, name, on):
-            parts.append((name, on))
-
     timings = sync.Timings()
     t0 = time.monotonic()
-    out = sync.Outside(P(), timings).start().join()
+    out = sync.Outside(timings).start().join()
     took = time.monotonic() - t0
     assert out["insiders"] == {"read": 5} and out["calls"] == {"read": 6} and out["lobbying"] == {"read": 7}
     assert out["contracts"] == {"error": "site down"}
@@ -64,19 +58,6 @@ def test_outside_sites_run_side_by_side_and_a_failure_stops_no_other(monkeypatch
     s = dict(started)
     assert s["calls"] - s["insiders"] >= 0.29 and abs(s["lobbying"] - s["insiders"]) < 0.1
     assert set(timings.d) == {"outside: insiders", "outside: calls", "outside: lobbying", "outside: contracts"}
-    assert ("lobbying", True) in parts and ("lobbying", False) in parts
-
-
-def test_progress_shows_what_runs_alongside():
-    p = sync.Progress.__new__(sync.Progress)
-    p.run_id, p.c, p.stage, p.done, p.total, p.parts, p._lock = 1, None, "Starting", None, None, [], threading.Lock()
-    p("Prices", 10, 400)
-    p.part("lobbying", True)
-    p.part("insiders", True)
-    assert p.text() == "Prices · also reading lobbying, insiders"
-    p.part("lobbying", False)
-    p("Returns and scores")
-    assert p.text() == "Returns and scores · also reading insiders"
 
 
 def test_lobbying_uses_the_faster_limit_with_a_key(monkeypatch):
@@ -193,7 +174,7 @@ def test_sync_now_waits_while_the_scan_job_refreshes(db, monkeypatch):
     assert c.execute("SELECT status FROM sync_requests ORDER BY id DESC LIMIT 1").fetchone()["status"] == "pending"
 
 
-def test_new_trade_alerts_go_out_while_an_outside_site_is_slow_and_only_once(db, monkeypatch):
+def test_a_sync_never_reads_outside_sites_and_alerts_only_once(db, monkeypatch):
     today = date.today()
     m = db.member("Quick Trader")
     old = db.trade(m, "OLD", traded=today - timedelta(days=30), disclosed=today - timedelta(days=20))
@@ -220,22 +201,17 @@ def test_new_trade_alerts_go_out_while_an_outside_site_is_slow_and_only_once(db,
             new.append(db.trade(m, "NEW", traded=today - timedelta(days=5), disclosed=today - timedelta(days=1)))
     monkeypatch.setattr(sync, "sync_house", house)
 
-    def connect():  # the sync's own connection first, then one per outside thread
-        return Shared(db.c) if threading.current_thread() is threading.main_thread() else FakeConn()
-    monkeypatch.setattr(sync, "connect", connect)
+    monkeypatch.setattr(sync, "connect", lambda: Shared(db.c))
 
-    emails, first_email, in_time = [], threading.Event(), []
+    emails = []
 
-    def send(subject, text):
-        emails.append(text)
-        first_email.set()
     monkeypatch.setattr(sync.alerts, "smtp_configured", lambda: True)
-    monkeypatch.setattr(sync.alerts, "send_email", send)
+    monkeypatch.setattr(sync.alerts, "send_email", lambda subject, text: emails.append(text))
 
-    def slow(c, s, since, budget):  # answers only once the alert email is out, or gives up
-        in_time.append(first_email.wait(5))
-        return {"companies": 1}
-    monkeypatch.setattr(sync, "OUTSIDE_GROUPS", (("contracts", (("contracts", slow, "X_CON", 1),), object),))
+    def never(c, s, since, budget):
+        raise AssertionError("a sync read an outside site")
+    monkeypatch.setattr(sync, "OUTSIDE_GROUPS", (("contracts", (("contracts", never, "X_CON", 1),), object),))
+    monkeypatch.setattr(sync, "Outside", never)
 
     def flags(c):
         return replace_flags(c, "before_hearing", {new[0]: {"hearing_date": str(today), "days": 5}})
@@ -246,7 +222,6 @@ def test_new_trade_alerts_go_out_while_an_outside_site_is_slow_and_only_once(db,
 
     stats = sync.run(skip_prices=True)
     assert db.execute("SELECT status, error FROM sync_runs ORDER BY id DESC LIMIT 1").fetchone() == {"status": "ok", "error": None}
-    assert in_time == [True]
     assert stats["notifications"] == 1 and stats["flag_notifications"] == 1 and kinds() == ["follow", "flag_hearing"]
     assert len(emails) == 2 and "Followed member" in emails[0]
     assert "Before a hearing" in emails[1] and "Followed member" not in emails[1]
