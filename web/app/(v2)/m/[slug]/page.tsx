@@ -12,6 +12,7 @@ import { ErrorLine, Footer, Seg, Skeleton, partyName } from "@/components/v2/ui"
 import type { MemberDetail } from "@/lib/types";
 import { day, pct, shortMoney, shortRange } from "@/lib/format";
 import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
+import { saleMove } from "@/lib/v2/tradeCore";
 import { accountGap, boxDue, dueDay, gradeGap, isDue, leftOut, neverReason, portfolioGap, todayIso, waitingNote } from "@/lib/v2/trackCore";
 import { FLAG_CAVEAT, FLAGS_NOTE, OWNER_LABEL } from "@/components/v2/flags";
 
@@ -148,7 +149,7 @@ export default function MemberPage() {
               <div className="v-card v-tile">{prof.est_low !== null ? <b>{shortMoney(prof.est_low)}–{shortMoney(prof.est_high)}</b> : <b className="is-word">{prof.ret.All !== null ? "All sold" : "No estimate"}</b>}<small>Est. portfolio</small></div>
               <div className="v-card v-tile"><b>{prof.trades_12m}</b><small>Trades in 12 months</small></div>
               <div className="v-card v-tile">{prof.avg_lag !== null ? <b>{Math.round(prof.avg_lag)} {Math.round(prof.avg_lag) === 1 ? "day" : "days"}</b> : <b className="is-word">{prof.trades_12m ? "Not dated" : "No trades"}</b>}<small>Average filing lag{prof.avg_lag === null && !prof.trades_12m ? ", 12 months" : ""}</small></div>
-              <div className="v-card v-tile"><b className={prof.late_12m ? "down" : undefined}>{prof.late_12m}</b><small>Late filings in 12 months</small></div>
+              <div className="v-card v-tile"><b>{prof.late_12m}</b><small className={prof.late_12m ? "is-late" : undefined}>Late filings in 12 months</small></div>
             </div>
           )}
 
@@ -206,16 +207,20 @@ export default function MemberPage() {
             <section className="v-section">
               <header className="v-section__head"><h2>Trades</h2><Link href={`/trades?q=${encodeURIComponent(m.full_name)}`}>All {prof.trades_total} ›</Link></header>
               <div className="v-list">
-                {prof.history.slice(0, 15).map((t) => (
+                {prof.history.slice(0, 15).map((t) => {
+                  const sale = t.type === "sell" && !t.option ? saleMove(t.chg, t.chg_disc) : null;
+                  return (
                   <div key={t.id} className="v-card v-li">
                     <div className="v-li__main">
                       {/* A bond's long name wraps; the amount never breaks or gets cut. */}
                       <b className="v-li__wrap">{PAST[t.type]} {t.ticker ? <Link href={`/s/${t.ticker}`} className="v-tick">{t.ticker}</Link> : (t.name || t.asset)} <span className="v-muted">{shortRange(t.low, t.high)}</span></b>
                       <small>Disclosed {day(t.disclosed)} · traded {day(t.traded)}{OWNER_LABEL[t.owner] ? ` · ${OWNER_LABEL[t.owner]}` : ""}{t.option ? ` · ${t.option} option` : ""}{t.source === "ocr" ? " · Scanned" : ""}</small>
                     </div>
-                    {t.chg_disc !== null && t.chg_disc !== undefined && !t.option && <div className="v-li__end"><b className={t.chg_disc >= 0 ? "up" : "down"}>{pct(t.chg_disc)}</b>since disclosed</div>}
+                    {sale && <div className="v-li__end v-sale"><b>{sale.word}</b>{sale.label}</div>}
+                    {t.type !== "sell" && t.chg_disc !== null && t.chg_disc !== undefined && !t.option && <div className="v-li__end"><b className={t.chg_disc >= 0 ? "up" : "down"}>{pct(t.chg_disc)}</b>since disclosed</div>}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}

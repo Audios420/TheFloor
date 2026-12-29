@@ -5,10 +5,12 @@ import Gallery from "@/components/v2/Gallery";
 import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
 import ClusterCard, { type Cluster } from "@/components/v2/ClusterCard";
 import MoneyFlow from "@/components/v2/MoneyFlow";
+import PaperToday from "@/components/v2/PaperToday";
 import { useCountUp, useData } from "@/components/v2/data";
 import { LiveBar, toTop, useMarks, usePulse } from "@/components/v2/live";
 import { ErrorLine, Footer, Section, Skeleton } from "@/components/v2/ui";
 import { shortMoney } from "@/lib/format";
+import { SITE_NAME } from "@/lib/site";
 
 interface Today {
   chamber: Seat[];
@@ -48,7 +50,7 @@ export default function TodayPage() {
       {/* A fixed-height rail above the title, so what it shows never moves the list. */}
       <LiveBar live={live} onShow={showNew} />
       <header className="v-head">
-        <p className="v-eyebrow">{DAYS[now.getDay()]}, {MONTHS[now.getMonth()]} {now.getDate()} · The Floor</p>
+        <p className="v-eyebrow">{DAYS[now.getDay()]}, {MONTHS[now.getMonth()]} {now.getDate()} · {SITE_NAME}</p>
         <h1 className="v-title">This week on the <em>floor</em></h1>
       </header>
       {!!status?.issues?.length && (
@@ -74,7 +76,7 @@ export default function TodayPage() {
             {[...tape, ...tape].map((t, i) => (
               <Link key={i} href={`/s/${t.ticker}`} aria-hidden={i >= tape.length ? true : undefined} tabIndex={i >= tape.length ? -1 : undefined}>
                 <b>{t.ticker}</b>
-                <span className={t.type === "buy" ? "up" : t.type === "sell" ? "down" : "v-muted"}>
+                <span style={{ color: t.type === "buy" ? "var(--buy)" : "var(--sell)" }}>
                   {t.type === "buy" ? "▲ BUY" : t.type === "sell" ? "▼ SELL" : "◆ SWAP"}{t.option_kind ? " OPT" : ""} {shortMoney(t.amount_low)}–{shortMoney(t.amount_high)}
                 </span>
               </Link>
@@ -88,6 +90,7 @@ export default function TodayPage() {
             : <p className="v-empty">No scored buys were disclosed in the last three weeks.</p>}
         </div>
       </Section>
+      <PaperToday />
       <Section title="Cluster buys" action="Stocks ›" href="/stocks">
         <div className="v-stack">
           {!data ? <Skeleton n={1} h={130} /> : data.clusters.length ? data.clusters.map((c) => <ClusterCard key={c.ticker} c={c} />)

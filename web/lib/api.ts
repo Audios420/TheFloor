@@ -1,4 +1,5 @@
 "use client";
+import { loginPath } from "@/lib/nextPath";
 
 export async function api<T = any>(url: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const opts: RequestInit = { ...init };
@@ -9,7 +10,7 @@ export async function api<T = any>(url: string, init?: RequestInit & { json?: un
   }
   const r = await fetch(url, opts);
   if (r.status === 401) {
-    window.location.href = "/login";
+    window.location.href = loginPath(window.location.pathname, window.location.search);
     throw new Error("Not signed in");
   }
   const data = await r.json().catch(() => ({}));

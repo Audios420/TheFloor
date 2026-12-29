@@ -85,8 +85,8 @@ class Handler(BaseHTTPRequestHandler):
             if not alerts.smtp_configured():
                 return self._send(200, {"sent": False, "reason": "SMTP is not configured in .env"})
             try:
-                alerts.send_email("Floor Report test alert",
-                                  "This is a test alert from your Floor Report.\n\n"
+                alerts.send_email(f"{alerts.SITE_NAME} test alert",
+                                  f"This is a test alert from {alerts.SITE_NAME}.\n\n"
                                   "Data from public STOCK Act disclosures. Not investment advice.\n")
                 return self._send(200, {"sent": True})
             except Exception as e:

@@ -4,12 +4,14 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import LineChart, { type Dot } from "@/components/v2/LineChart";
+import { canCopy } from "@/lib/v2/copyCore";
 import ScoreRing from "@/components/v2/ScoreRing";
 import { REASON_LABEL, optionLabel, type V2Trade } from "@/components/v2/TradeCard";
 import { useData } from "@/components/v2/data";
 import { FLAG_LABEL, flagText } from "@/components/v2/flags";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
 import { day, lagLabel, midSentence, pct, range } from "@/lib/format";
+import { saleMove } from "@/lib/v2/tradeCore";
 
 interface Move { from: string; to: string; pct: number; spy_pct: number | null }
 interface Detail {
@@ -34,11 +36,12 @@ const PART_HINT: Record<string, string> = {
   ran_up: "Already up more than 15% since it became public, so most of the move may be gone.",
 };
 
-function MoveRow({ label, m, empty }: { label: string; m: Move | null; empty: string }) {
+/** `sale` shows the move in words with no price colour: a rise after a sale is not a gain for the seller. */
+function MoveRow({ label, m, empty, sale }: { label: string; m: Move | null; empty: string; sale: boolean }) {
   return (
     <div className="v-li__row v-tmove">
       <div className="v-li__main"><b>{label}</b><small>{m ? `${day(m.from)} to ${day(m.to)}` : empty}</small></div>
-      {m && <div className="v-li__end"><b className={m.pct >= 0 ? "up" : "down"}>{pct(m.pct)}</b>{m.spy_pct !== null ? `S&P 500 ${pct(m.spy_pct)}` : ""}</div>}
+      {m && <div className="v-li__end">{sale ? <b>{saleMove(m.pct, null)?.word}</b> : <b className={m.pct >= 0 ? "up" : "down"}>{pct(m.pct)}</b>}{m.spy_pct !== null ? `S&P 500 ${pct(m.spy_pct)}` : ""}</div>}
     </div>
   );
 }
@@ -61,7 +64,7 @@ export default function TradePage() {
   const at = (dd: string | null | undefined) => (dd ? series.findIndex((p) => p.d >= dd) : -1);
   const dots: Dot[] = t ? [
     ...(t.trade_date && at(t.trade_date) >= 0 ? [{ i: at(t.trade_date), kind: t.type === "sell" ? "sell" as const : "buy" as const, label: `Traded ${day(t.trade_date)}` }] : []),
-    ...(t.disclosure_date && at(t.disclosure_date) >= 0 ? [{ i: at(t.disclosure_date), kind: "buy" as const, label: `Disclosed ${day(t.disclosure_date)}` }] : []),
+    ...(t.disclosure_date && at(t.disclosure_date) >= 0 ? [{ i: at(t.disclosure_date), kind: t.type === "sell" ? "sell" as const : "buy" as const, label: `Disclosed ${day(t.disclosure_date)}` }] : []),
   ] : [];
   return (
     <>
@@ -78,7 +81,7 @@ export default function TradePage() {
           </header>
           <div className="v-tiles">
             <div className="v-card v-tile"><b>{day(t.trade_date)}</b><small>Traded</small></div>
-            <div className="v-card v-tile"><b className={lag?.late ? "down" : undefined}>{day(t.disclosure_date)}</b><small>Disclosed · {lag?.text.replace("Filed after", "after").replace("Filed", "filed")}</small></div>
+            <div className="v-card v-tile"><b>{day(t.disclosure_date)}</b><small className={lag?.late ? "is-late" : undefined}>Disclosed · {lag?.text.replace("Filed after", "after").replace("Filed", "filed")}</small></div>
           </div>
 
           <div className="v-card v-panel">
@@ -88,7 +91,7 @@ export default function TradePage() {
                 {d.score.parts.map((p) => (
                   <div key={p.reason} className="v-score-part">
                     <div><b>{PART_LABEL[p.reason] || p.reason}</b><small>{PART_HINT[p.reason]}</small></div>
-                    <span className={p.points < 0 ? "down" : p.reason === "base" ? undefined : "up"}>{p.reason === "base" ? p.points : (p.points > 0 ? "+" : "−") + Math.abs(p.points)}</span>
+                    <span>{p.reason === "base" ? p.points : (p.points > 0 ? "+" : "−") + Math.abs(p.points)}</span>
                   </div>
                 ))}
                 <div className="v-score-part v-score-total"><div><b>Floor Score</b><small>Kept between 1 and 99</small></div><span>{d.score.total}</span></div>
@@ -102,10 +105,10 @@ export default function TradePage() {
               <div className="v-panel__head"><h3>The price around it</h3></div>
               <LineChart a={series.map((p) => p.close)} b={spyScaled} dots={dots} dates={series.map((p) => p.d)} unit="usd" bName="S&P 500" label={`${t.ticker} daily closes from before the trade to now, with the S&P 500 dashed`} />
               <div className="v-list" style={{ marginTop: 8 }}>
-                <MoveRow label="Before it became public" m={d.moves.before} empty="No price from the trade date (it may be older than the stored prices)." />
-                <MoveRow label="Since it became public" m={d.moves.after} empty="No price from the disclosure date yet." />
+                <MoveRow label="Before it became public" m={d.moves.before} sale={t.type === "sell"} empty="No price from the trade date (it may be older than the stored prices)." />
+                <MoveRow label="Since it became public" m={d.moves.after} sale={t.type === "sell"} empty="No price from the disclosure date yet." />
               </div>
-              <p className="v-note">"Before" is what the member had and nobody else could act on; "since" is what a follower could have had, buying at the first close after the disclosure. Dashed line: the S&P 500 (SPY) over the same days.</p>
+              <p className="v-note">{t.type === "sell" ? `"Before" is the stock's move between the sale and its disclosure, while nobody else knew; "since" is its move from the first close after the disclosure. A rise after a sale is a gain the seller missed, and a fall is a loss they avoided.` : `"Before" is what the member had and nobody else could act on; "since" is what a follower could have had, buying at the first close after the disclosure.`} Dashed line: the S&P 500 (SPY) over the same days.</p>
             </div>
           )}
 
@@ -130,11 +133,11 @@ export default function TradePage() {
             <p className="v-note">{d.filing.link ? `Opens ${d.filing.link.host}.` : "There's no link to the official filing for this one, so search the member's name on the House Clerk's or the Senate's disclosure site."}</p>
           </div>
 
-          {t.ticker && !t.option_kind && (t.type === "buy" || t.type === "sell") && (
+          {canCopy(t) && (
             <div className="v-card v-panel">
               <div className="v-panel__head"><h3>Paper trade</h3></div>
               <p className="v-note" style={{ margin: "0 0 10px" }}>Try the same trade with pretend money. You confirm the shares and price first.</p>
-              <Link className="v-btn v-btn--gold" href={`/s/${t.ticker}?paper=${t.type}&from=${t.id}`}>Paper {t.type} {t.ticker}</Link>
+              <Link className="v-btn v-btn--gold" href={`/s/${t.ticker}?paper=buy&from=${t.id}`}>Paper buy {t.ticker}</Link>
             </div>
           )}
         </>

@@ -399,6 +399,17 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - `FIN_PARSER_VERSION` in `web/lib/v2/gapsCore.ts` mirrors `PARSER_VERSION` in `financials.py`; change them together.
     - Layout: cards and notes keep their side margin, long bond names wrap so the amount shows, and the sync line has its own
       space above the page title.
+46. **Sign-in page, Copy trade and colours** (2026-12-28, branch `claude/first-impressions`; items 4 to 6 of the experience study).
+    - **One name, ChamberAlpha**, wherever a person reads it: `web/lib/site.ts`, and `SITE_NAME` in `worker/floor/alerts.py` for
+      emails. Folder, service, database, connector id and CSV file names keep their old names on purpose.
+    - The sign-in page (`web/app/login`) has the app's look, says what the site is and shows a made-up, labelled example. It's
+      open to anyone, so it must never read the database.
+    - A page opened signed out comes back after signing in: `web/middleware.ts` and `lib/api.ts` build `/login?next=…`, and
+      `lib/nextPath.ts` accepts only a page on this site (never another site, an API address or `/login`).
+    - **Copy trade** (`lib/v2/copyCore.ts`) shows only on stock buys traded in the last 90 days. Today has a Paper trading section.
+    - **Red and green mean a price move** (or an error). Republican is magenta (`--rep` in `v2.css`), buy and sell are light and
+      grey, chart dots are solid for a buy and a ring for a sale, and late filings are bold.
+    - Sales say "Up 11.0% after they sold", measured from the trade date, in plain text (`saleMove` in `lib/v2/tradeCore.ts`).
 
 ## Server status (2026-12-27)
 

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FOLD_AT, rankScored } from "../lib/v2/rankCore.ts";
-import { closeOn, filingLink, moves } from "../lib/v2/tradeCore.ts";
+import { closeOn, filingLink, moves, saleMove } from "../lib/v2/tradeCore.ts";
 import { chamberNote, senateFileLine, sourceLines, stockGaps } from "../lib/v2/gapsCore.ts";
 import { BASE, WEIGHT, breakdown } from "../lib/v2/scoreCore.ts";
 import { safeLink } from "../lib/callsPlan.ts";
@@ -44,6 +44,23 @@ test("moves before and after disclosure, against the S&P 500", () => {
   assert.equal(closeOn(stock, "2026-12-20"), stock[2]);
   assert.equal(closeOn(stock, "2026-12-27"), null);
   assert.equal(moves([], [], "2026-12-01", "2026-12-10").before, null);
+});
+
+test("a sale says how the stock moved after it, from the trade date first", () => {
+  assert.deepEqual(saleMove(11, 4), { pct: 11, dir: "up", word: "Up 11.0%", label: "after they sold" });
+  assert.deepEqual(saleMove(-4.21, null), { pct: -4.21, dir: "down", word: "Down 4.2%", label: "after they sold" });
+  assert.deepEqual(saleMove(null, 7.3), { pct: 7.3, dir: "up", word: "Up 7.3%", label: "since the sale was disclosed" });
+  assert.equal(saleMove(undefined, -3).word, "Down 3.0%");
+});
+
+test("a sale whose move rounds to zero says No change, and one with no price says nothing", () => {
+  assert.equal(saleMove(0, 5).word, "No change");
+  assert.equal(saleMove(0.04, null).word, "No change");
+  assert.equal(saleMove(-0.04, null).dir, "flat");
+  assert.equal(saleMove(-0.06, null).word, "Down 0.1%");
+  assert.equal(saleMove(null, null), null);
+  assert.equal(saleMove(undefined, undefined), null);
+  assert.equal(saleMove(NaN, null), null);
 });
 
 test("filing links only go to the House Clerk's or the Senate's site over https", () => {
