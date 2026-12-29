@@ -427,6 +427,16 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - **Computers (1024px and up):** tabs down the left, pages in two columns, Trades filters always open. All in the last block of `v2.css`
       (`v-two`, `v-cols`, `v-list--wide`, `v-side`); the order on the page is the same as on a phone.
 
+50. **Syncs no longer wait for outside sites** (2026-12-29, branch `claude/project-thread-xevwjh`).
+    - **Why it was slow:** a sync took 98 minutes. Hearings: up to 1,500 meetings at about 4 seconds each. Donors: 600 requests, 4 seconds
+      apart to stay under the FEC's 1,000 an hour (40 min). Lobbying: 300 requests, 4.5 seconds apart, the limit without a key (22 min).
+    - **Now** `floor/outside.py` (cron every 10 minutes, `cli outside-data`, lock 779) reads all outside sites after each sync, and keeps going
+      while a site has a backlog. Hearings, donors and lobbying stop after `OUTSIDE_MINUTES` (20) a run. It works out context flags and their
+      alerts itself after each run; the sync does too, from what's stored. Deploys don't wait for it.
+    - **Hearings** are read newest Congress first, latest changed first; meetings that failed go last and are tried again after the next sync.
+    - **Settings > Data sync** says which sites are still catching up, and how many hearings are left.
+    - Not yet seen on the live server: how long a sync takes now, and how long the backlog takes.
+
 48. **Alerts no longer wait for contracts, billions, false contract flags** (2026-12-29, branch `claude/project-thread-boqq8i`).
     - **Alerts:** the sync of Dec 28, 7:03 PM took 71 minutes, all of it waiting for USAspending. New-trade alerts (and their email)
       now go out before the sync waits for the outside sites; flag alerts, which need that data, still come after.

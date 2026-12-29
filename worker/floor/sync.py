@@ -1,9 +1,8 @@
 """The sync job: members -> House PTRs -> Senate PTRs -> prices -> leaderboard stats -> new-trade alerts ->
-outside data -> flag alerts.
+context flags -> flag alerts.
 
-The outside sites (SEC, hearings, FEC, lobbying, contracts) are read in threads alongside prices and stats, each within
-its own site's limits, and scanned paper filings are read by a separate background job (floor/scans.py), so a sync
-finishes without waiting for them. Each sync records how long every step took (stats["timings"])."""
+The outside sites (SEC, hearings, FEC, lobbying, contracts) and scanned paper filings are read by background jobs
+(floor/outside.py and floor/scans.py), so a sync never waits for them. Each sync records how long every step took (stats["timings"])."""
 from __future__ import annotations
 
 import json
@@ -19,7 +18,7 @@ from difflib import SequenceMatcher, get_close_matches
 
 from . import (alerts, amendments, analytics, bonds, calls, context, contracts, donors, financials, hearings, house, insiders, legislators, lobbying, ocr, options, paper,
                prices, returns,
-               senate, signals, sources, steps, track)
+               senate, signals, sources, track)
 from .db import conn, connect, dsn, kv_get, kv_set
 from .dedupe import remove_house_duplicates
 from .net import PoliteSession
@@ -421,13 +420,14 @@ OUTSIDE_GROUPS = (
 
 
 class Outside:
-    """Hearings, insider purchases, PAC gifts, lobbying, contract awards, earnings dates, finances and calls, read in
-    threads while the rest of the sync goes on. Hearings, insiders and PAC gifts need a free key or contact
+    """Hearings, insider purchases, PAC gifts, lobbying, contract awards, earnings dates, finances and calls, read side by
+    side in threads by the background job (floor/outside.py). Hearings, insiders and PAC gifts need a free key or contact
     (.env.example) and are skipped without one. Each fetches only what's new, up to a request budget, so the first fill
-    spreads over syncs. A failed step never stops the others or the sync."""
+    spreads over runs. A failed step never stops the others."""
 
-    def __init__(self, progress=None, timings: Timings | None = None):
-        self.progress, self.timings = progress, timings or Timings()
+    def __init__(self, timings: Timings | None = None, groups=None):
+        self.timings = timings or Timings()
+        self.groups = OUTSIDE_GROUPS if groups is None else groups
         self.out: dict = {}
         self.threads: list[threading.Thread] = []
 
@@ -442,8 +442,6 @@ class Outside:
         try:
             s = session_factory()
             for name, fn, env, default in steps:
-                if self.progress:
-                    self.progress.part(name, True)
                 try:
                     with self.timings.step(f"outside: {name}"):
                         self.out[name] = fn(c, s, since, budget=int(os.environ.get(env, default) or 0))
@@ -451,15 +449,12 @@ class Outside:
                 except Exception as e:
                     c.rollback()
                     self.out[name] = {"error": redact(e)[:300]}
-                    log.warning("Outside data step %s failed (will retry next sync): %s", name, e)
-                finally:
-                    if self.progress:
-                        self.progress.part(name, False)
+                    log.warning("Outside data step %s failed (will retry after the next sync): %s", name, e)
         finally:
             c.close()
 
     def start(self) -> "Outside":
-        for label, steps, factory in OUTSIDE_GROUPS:
+        for label, steps, factory in self.groups:
             t = threading.Thread(target=self._group, args=(label, steps, factory), name=f"outside-{label}", daemon=True)
             t.start()
             self.threads.append(t)
@@ -471,22 +466,13 @@ class Outside:
         return self.out
 
 
-def outside_data(c=None, progress=None, timings: Timings | None = None) -> dict:
-    """All outside data, waiting for it (cli outside). A sync starts it early and joins it later (see run)."""
-    out = Outside(progress, timings).start().join()
-    if c is not None:
-        steps.record(c, out)
-        c.commit()
-    return out
-
-
 class Progress:
     """Writes the running sync's stage to sync_runs from its own autocommit connection, so the app sees it at once.
     Best effort: a failed write never stops the sync."""
 
     def __init__(self, run_id: int):
         self.run_id = run_id
-        self.stage, self.done, self.total, self.parts = "Starting", None, None, []
+        self.stage, self.done, self.total = "Starting", None, None
         self._lock = threading.Lock()
         try:
             import psycopg
@@ -499,24 +485,12 @@ class Progress:
             self.stage, self.done, self.total = stage, done, total
             self._write()
 
-    def part(self, name: str, on: bool) -> None:
-        """An outside step starting or ending in its thread; the stage shows what's running alongside the main one."""
-        with self._lock:
-            if on and name not in self.parts:
-                self.parts.append(name)
-            elif not on and name in self.parts:
-                self.parts.remove(name)
-            self._write()
-
-    def text(self) -> str:
-        return self.stage + (f" · also reading {', '.join(self.parts)}" if self.parts else "")
-
     def _write(self) -> None:
         if not self.c:
             return
         try:
             self.c.execute("UPDATE sync_runs SET stage = %s, progress = %s WHERE id = %s",
-                           (self.text(), json.dumps({"done": self.done, "total": self.total}) if self.total else None, self.run_id))
+                           (self.stage, json.dumps({"done": self.done, "total": self.total}) if self.total else None, self.run_id))
         except Exception:
             pass
 
@@ -569,7 +543,6 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
                             "senate_paper", "errors", "notifications")}
     t0 = time.monotonic()
     timings = Timings()
-    outside = None
     try:
         progress("Members and committees")
         with timings.step("members"):
@@ -624,11 +597,8 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
         stats["amended_rows"] = amendments.apply(c)
         stats["house_duplicates_removed"] = remove_house_duplicates(c)
         c.commit()
-        # The outside sites are read in threads from here on, alongside prices and stats; each has its own connection
-        # and its own site's limits. Scanned paper filings aren't part of a sync: floor/scans.py reads them in the
-        # background, so nothing here waits for OCR.
-        t_out = time.monotonic()
-        outside = Outside(progress, timings).start()
+        # Outside sites and scanned paper filings aren't part of a sync: floor/outside.py and floor/scans.py read them in
+        # the background, so nothing here waits for a slow site or for OCR.
         if not skip_prices:
             progress("Prices")
             with timings.step("prices"):
@@ -652,8 +622,7 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
             c.commit()
             stats["option_details"] = options.refresh(c)
             c.commit()
-        # New-trade alerts use only what's ready by now, so they don't wait for a slow outside site. Saved (with the
-        # bookmark) before the wait, so a sync cut off during it doesn't send them again.
+        # Saved (with the bookmark) before the flags, so a sync cut off after this doesn't send them again.
         quiet = first_run or kind == "backfill"
         progress("Alerts")
         with timings.step("alerts"):
@@ -661,17 +630,12 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
             c.commit()
             alerts.email_digest(c)
             c.commit()
-        progress("Outside data")
-        with timings.step("waiting for outside data"):
-            stats["outside_data"] = outside.join()
-        steps.record(c, stats["outside_data"])
-        c.commit()
-        timings.d["outside data (all, side by side)"] = round(time.monotonic() - t_out, 1)
+        # New trades against the outside data stored so far; the background job does this again when it has read more.
         progress("Context flags")
         with timings.step("context flags"):
             stats["context_flags"] = context.compute_all(c)
             c.commit()
-        # Flag alerts need the outside data. The digest emails only what hasn't been emailed yet.
+        # The digest emails only what hasn't been emailed yet.
         progress("Flag alerts")
         with timings.step("alerts"):
             stats["flag_notifications"] = alerts.flag_alerts(c, quiet=quiet)
@@ -683,8 +647,6 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
         c.rollback()
         status, err = "error", redact(f"{e}\n{traceback.format_exc()}")[:4000]
         log.error("Sync failed: %s", err)
-        if outside:  # let the threads finish their current step; their connections are their own
-            outside.join()
     stats["timings"] = timings.d
     stats["seconds"] = round(time.monotonic() - t0)
     c.execute("UPDATE sync_runs SET finished_at=now(), status=%s, stats=%s, error=%s, stage=NULL WHERE id=%s",

@@ -16,7 +16,7 @@ export interface SecSeen {
 
 export interface Gaps { financials?: string; calls?: string; earnings?: string }
 
-const LOADING = "Not loaded yet. The server reads SEC filings during each sync, a few hundred companies at a time.";
+const LOADING = "Not loaded yet. The server reads SEC filings after each sync, a few hundred companies at a time.";
 const NO_SEC = "This company doesn't file with the SEC under this ticker (funds, ETFs and foreign listings often don't).";
 
 /** A sentence for each panel that has nothing to show. A panel with data gets none. */

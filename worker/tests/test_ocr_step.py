@@ -58,9 +58,7 @@ def test_trades_from_scans_get_prices_and_returns_in_the_same_sync(db, monkeypat
     assert stages[-1] == "Scanned filings: prices and scores"
 
 
-def test_a_sync_no_longer_waits_for_scans():
-    # Scans run in their own job (floor/scans.py); a sync starts the outside sites before prices and joins them before flags.
+def test_a_sync_no_longer_waits_for_scans_or_outside_sites():
+    # Both run in their own jobs (floor/scans.py and floor/outside.py).
     src = inspect.getsource(sync.run)
-    assert "scanned_filings" not in src and "ocr_pending" not in src
-    assert src.index("Outside(progress, timings).start()") < src.index('progress("Prices")') < src.index("outside.join()")
-    assert src.index("outside.join()") < src.index('progress("Context flags")')
+    assert "scanned_filings" not in src and "ocr_pending" not in src and "Outside(" not in src

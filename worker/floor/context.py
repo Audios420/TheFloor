@@ -86,7 +86,7 @@ def compute_election_flags(c, today: date | None = None) -> int:
 
 
 def compute_all(c) -> dict:
-    """Rebuild every context flag from stored data (outside data is fetched by sync.outside_data). Counts per kind."""
+    """Rebuild every context flag from stored data (outside data is fetched by floor/outside.py). Counts per kind."""
     from . import contracts, donors, earnings, hearings, insiders, lobbying
     return {"held_past_election": compute_election_flags(c), "before_hearing": hearings.compute_flags(c),
             "insider_buy": insiders.compute_flags(c), "donor": donors.compute_flags(c),
