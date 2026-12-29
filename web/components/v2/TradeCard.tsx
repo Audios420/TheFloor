@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { day, lagLabel, pct, shortRange } from "@/lib/format";
+import { saleMove } from "@/lib/v2/tradeCore";
+import { canCopy } from "@/lib/v2/copyCore";
 import ScoreRing from "./ScoreRing";
 import { FLAG_LABEL, OWNER_LABEL, flagText, type TradeFlag } from "./flags";
 
@@ -42,6 +44,7 @@ export function shortDated(t: Pick<V2Trade, "option_kind" | "option_expiry" | "t
 export default function TradeCard({ t, hideMember, className }: { t: V2Trade; hideMember?: boolean; className?: string }) {
   const ret = t.chg_disc ?? t.chg;
   const retLabel = t.chg_disc !== null && t.chg_disc !== undefined ? "since disclosed" : "since trade";
+  const sale = t.type === "sell" ? saleMove(t.chg, t.chg_disc) : null;
   const lag = lagLabel(t.filing_lag_days);
   const chips = (t.reasons || []).filter((r) => r !== "ran_up" || true);
   return (
@@ -66,7 +69,8 @@ export default function TradeCard({ t, hideMember, className }: { t: V2Trade; hi
           </span>
           {t.ticker && t.company && <span className="v-trade__co">{t.company}</span>}
         </div>
-        {ret !== null && ret !== undefined && !t.option_kind && (
+        {sale && !t.option_kind && <div className="v-trade__ret v-sale"><b>{sale.word}</b><small>{sale.label}</small></div>}
+        {t.type !== "sell" && ret !== null && ret !== undefined && !t.option_kind && (
           <div className="v-trade__ret">
             <b className={ret >= 0 ? "up" : "down"}>{pct(ret)}</b>
             <small>{retLabel}</small>
@@ -78,11 +82,11 @@ export default function TradeCard({ t, hideMember, className }: { t: V2Trade; hi
         {shortDated(t) && <span className="v-chip v-chip--plain" title="Expires within 60 days of the trade">Short-dated</span>}
         {t.owner && OWNER_LABEL[t.owner] && <span className="v-chip v-chip--plain">{OWNER_LABEL[t.owner]}</span>}
         {t.source === "ocr" && <span className="v-chip v-chip--plain" title="Read from a scanned paper filing; may contain reading errors">Scanned</span>}
-        {chips.map((r) => <span key={r} className={`v-chip${r === "ran_up" ? " v-chip--warn" : ""}`}>{REASON_LABEL[r] || r}</span>)}
-        {t.ticker && !t.option_kind && (t.type === "buy" || t.type === "sell") && (
-          <Link href={`/s/${t.ticker}?paper=${t.type}&from=${t.id}`} className="v-chip v-chip--copy" title="Open a paper order for the same stock">Copy trade</Link>
+        {chips.map((r) => <span key={r} className={`v-chip${r === "ran_up" ? " v-chip--plain" : ""}`}>{REASON_LABEL[r] || r}</span>)}
+        {canCopy(t) && (
+          <Link href={`/s/${t.ticker}?paper=buy&from=${t.id}`} className="v-chip v-chip--copy" title="Open a paper order for the same stock">Copy trade</Link>
         )}
-        <span className={`v-trade__meta${lag.late ? " down" : ""}`}>Disclosed {day(t.disclosure_date)} · {lag.text.replace("Filed after", "filed in").replace("Filed", "filed")}</span>
+        <span className={`v-trade__meta${lag.late ? " is-late" : ""}`}>Disclosed {day(t.disclosure_date)} · {lag.text.replace("Filed after", "filed in").replace("Filed", "filed")}</span>
       </div>
       {(t.flags || []).map((f) => (
         <p key={f.kind} className="v-flag"><b>{FLAG_LABEL[f.kind] || f.kind}</b> {flagText(f)}</p>

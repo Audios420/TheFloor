@@ -259,8 +259,8 @@ export default function StockPage() {
             {(!intraday || liveData) && <CandleChart rows={prices} dots={dots} earnings={earnings}
               label={`${s.ticker} ${range === 1 ? "5-minute candles for the latest trading day" : range === 7 ? "30-minute candles for the last five trading days" : `daily candles over ${rangeLabel}`} with volume, earnings dates and Congress trades`} />}
             <div className="v-keys">
-              <span><i style={{ background: "var(--up)", height: 7, width: 7, borderRadius: 4 }} />Buys</span>
-              <span><i style={{ background: "var(--down)", height: 7, width: 7, borderRadius: 4 }} />Sells</span>
+              <span><i className="v-key-buy" />Buys</span>
+              <span><i className="v-key-sell" />Sells</span>
               {earnings.length > 0 && <span><i className="v-key-earn" />Earnings</span>}
             </div>
             <p className="v-note">{range === 1 ? "5-minute candles for the latest trading day, 9:30 AM to 4 PM New York time." : range === 7 ? "30-minute candles for the last five trading days, regular hours only." : "Daily candles from the day's open, high, low and close."}{prices.some((p) => p.volume) ? " Volume is below." : ""}{intraday && liveData?.volume_note ? " " + liveData.volume_note : ""} Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : !intraday && s.gaps?.earnings ? " Earnings dates: " + s.gaps.earnings : ""}</p>
@@ -270,15 +270,15 @@ export default function StockPage() {
           {s.calls && (s.calls.upcoming.length || s.calls.past.length) ? <CallsPanel calls={s.calls} />
             : s.gaps?.calls ? <EmptyPanel title="Shareholder calls" why={s.gaps.calls} /> : null}
           <div className="v-tiles">
-            <div className="v-card v-tile"><b className="up">{buys.length}</b><small>Buys by Congress, 90 days</small></div>
-            <div className="v-card v-tile"><b className="down">{sells.length}</b><small>Sells by Congress, 90 days</small></div>
+            <div className="v-card v-tile"><b>{buys.length}</b><small>Buys by Congress, 90 days</small></div>
+            <div className="v-card v-tile"><b>{sells.length}</b><small>Sells by Congress, 90 days</small></div>
           </div>
           {opts.length > 0 && (
             <div className="v-card v-panel">
               <div className="v-panel__head"><h3>Options by Congress, 12 months</h3></div>
               <div className="v-horizons" style={{ marginTop: 0 }}>
-                <div><b className="up">{callsBought}</b><small>Calls bought</small></div>
-                <div><b className="down">{putsBought}</b><small>Puts bought</small></div>
+                <div><b>{callsBought}</b><small>Calls bought</small></div>
+                <div><b>{putsBought}</b><small>Puts bought</small></div>
                 <div><b>{shortCalls}</b><small>Short-dated calls</small></div>
               </div>
               {opts.slice(0, 5).map((t) => (

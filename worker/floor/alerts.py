@@ -13,6 +13,9 @@ from .db import kv_get, kv_set
 
 log = logging.getLogger(__name__)
 
+# The site's name in emails. The website's copy is in web/lib/site.ts; change both together.
+SITE_NAME = "ChamberAlpha"
+
 
 def short_money(n) -> str:
     if n is None:
@@ -211,7 +214,7 @@ def email_digest(c) -> int:
             lines.append(f"• {r['title']}\n  {r['body']}")
         text = "\n\n".join(lines) + "\n\nData from public STOCK Act disclosures. Not investment advice.\n"
         try:
-            send_email(f"Floor Report: {len(seen)} new alert{'s' if len(seen) != 1 else ''}", text)
+            send_email(f"{SITE_NAME}: {len(seen)} new alert{'s' if len(seen) != 1 else ''}", text)
         except Exception as e:
             log.warning("Alert email failed: %s", e)
             continue

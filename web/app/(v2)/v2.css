@@ -2,7 +2,8 @@
 .v2 {
   --bg: #070A12; --card: #10141F; --card2: #151A28; --line: rgba(255, 255, 255, 0.07);
   --text: #EDEAE2; --sec: #8D93A3; --gold: #D4A64A; --gold-soft: rgba(212, 166, 74, 0.14);
-  --up: #3DDC97; --down: #FF5A5F; --dem: #5B8CFF; --rep: #F0565B; --ind: #A0A4AE;
+  /* Red and green (--up, --down) are for price moves only, plus red for real errors. Parties, buys and sells have their own. */
+  --up: #3DDC97; --down: #FF5A5F; --dem: #5B8CFF; --rep: #D65DB1; --ind: #A0A4AE; --buy: #EDEAE2; --sell: #8D93A3;
   --serif: var(--f-serif), "Times New Roman", serif; --sans: var(--f-sans), system-ui, sans-serif; --mono: var(--f-mono), ui-monospace, monospace;
   --r: 22px;
   min-height: 100dvh; color: var(--text); font-family: var(--sans); font-size: 15px; line-height: 1.35;
@@ -99,12 +100,11 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-ring__two small { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
 .v-ring b { position: relative; font-family: var(--serif); font-weight: 400; line-height: 1; }
 .v-badge { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; font: 600 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--line); }
-.v-badge--sell { color: var(--down); background: rgba(255, 90, 95, 0.08); }
-.v-badge--buy { color: var(--up); background: rgba(61, 220, 151, 0.08); }
+.v-badge--sell { color: var(--sell); }
+.v-badge--buy { color: var(--buy); background: rgba(237, 234, 226, 0.1); border-color: rgba(237, 234, 226, 0.3); }
 .v-badge--exchange { color: var(--sec); }
 .v-chip { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 100px; font-size: 11px; font-weight: 500; color: var(--gold); background: var(--gold-soft); border: 1px solid rgba(212, 166, 74, 0.35); }
 .v-chip--plain { color: var(--sec); background: rgba(255, 255, 255, 0.04); border-color: var(--line); }
-.v-chip--warn { color: var(--down); background: rgba(255, 90, 95, 0.08); border-color: rgba(255, 90, 95, 0.3); }
 
 /* trade card */
 .v-trade { padding: 16px; display: grid; gap: 12px; }
@@ -120,7 +120,7 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-trade__ret small { font-size: 11px; color: var(--sec); }
 .v-trade__foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .v-trade__meta { margin-left: auto; font-size: 11px; color: var(--sec); }
-.v-trade__meta.down { color: var(--down); }
+.v-trade__meta.is-late, .v-tile small.is-late { color: var(--text); font-weight: 600; }
 /* Context flags: timing worth a look, shown apart from the Floor Score reasons. */
 .v-flag { margin: 10px 0 0; padding: 8px 10px; border-left: 2px solid var(--gold); background: rgba(255, 255, 255, 0.03); border-radius: 0 8px 8px 0; font-size: 12px; line-height: 1.45; color: var(--sec); }
 .v-flag b { color: var(--text); font-weight: 600; margin-right: 4px; }
@@ -171,6 +171,8 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-li__wrap .v-muted { white-space: nowrap; }
 .v-li__end { text-align: right; flex: none; font-size: 12px; color: var(--sec); }
 .v-li__end b { display: block; font: 400 22px/1 var(--serif); color: var(--text); }
+/* The stock's move after a sale, in words and in no price colour: a rise is a gain the seller missed. */
+.v-sale { max-width: 100px; } .v-sale b { font-size: 19px; white-space: nowrap; }
 .v-rank { width: 22px; font: 400 18px var(--serif); color: var(--sec); text-align: center; flex: none; }
 .v-li.is-grey { opacity: 0.5; }
 .v-grade { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(212, 166, 74, 0.45); color: var(--gold); font: 400 22px var(--serif); }
@@ -194,7 +196,10 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-chart__a { fill: none; stroke: var(--gold); stroke-width: 2.4; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: v-draw 1.2s ease-out forwards; vector-effect: non-scaling-stroke; }
 .v-chart__b { fill: none; stroke: var(--sec); stroke-width: 1.6; stroke-dasharray: 0.012 0.012; vector-effect: non-scaling-stroke; }
 .v-chart__area { animation: v-fade 1.2s ease-out both; }
-.v-chart__dot { stroke: var(--card); stroke-width: 2; } .v-chart__dot.buy { fill: var(--up); } .v-chart__dot.sell { fill: var(--down); }
+/* A buy is a solid dot, a sell a hollow ring. */
+.v-chart__dot { stroke: var(--card); stroke-width: 2; } .v-chart__dot.buy { fill: var(--buy); } .v-chart__dot.sell { fill: var(--card); stroke: var(--buy); stroke-width: 1.6; }
+.v-keys i.v-key-buy, .v-keys i.v-key-sell { width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; vertical-align: 0; background: var(--buy); }
+.v-keys i.v-key-sell { background: none; border: 1.6px solid var(--buy); }
 .v-chart__empty { padding: 30px 0; text-align: center; }
 @keyframes v-draw { to { stroke-dashoffset: 0; } }
 @keyframes v-fade { from { opacity: 0; } }
@@ -258,13 +263,13 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v2 .v-switch i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 10px; background: var(--sec); transition: transform 0.2s, background 0.2s; }
 .v2 .v-switch.is-on { background: var(--gold-soft); border-color: rgba(212, 166, 74, 0.6); }
 .v2 .v-switch.is-on i { transform: translateX(18px); background: var(--gold); }
-/* Sector money flow: net buying (gold, right) or selling (red, left) from a center line. */
+/* Sector money flow: net buying (gold, right) or selling (grey, left) from a center line. */
 .v2 .v-flow { display: grid; grid-template-columns: 92px 1fr 64px; gap: 6px 10px; align-items: center; font-size: 12px; }
 .v2 .v-flow__bar { position: relative; height: 10px; background: rgba(255, 255, 255, 0.04); border-radius: 5px; }
 .v2 .v-flow__bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--line); }
 .v2 .v-flow__bar i { position: absolute; top: 0; bottom: 0; border-radius: 5px; }
 .v2 .v-flow__bar i.buy { left: 50%; background: var(--gold); }
-.v2 .v-flow__bar i.sell { right: 50%; background: var(--down); }
+.v2 .v-flow__bar i.sell { right: 50%; background: var(--sell); }
 .v2 .v-flow__ret { text-align: right; font-family: var(--mono); }
 /* Quarterly bars (lobbying, contracts) on stock pages. */
 .v2 .v-qbars { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; height: 110px; align-items: end; }
@@ -280,6 +285,9 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-candles__vol { opacity: 0.35; stroke: none; }
 .v-candles__earn line { stroke: var(--gold); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.8; vector-effect: non-scaling-stroke; }
 .v-candles .v-chart__dot { stroke: #0C101B; stroke-width: 1.5; }
+.v-candles .v-chart__dot.sell { fill: #0C101B; stroke: var(--buy); }
+/* A dark edge outside the ring, so it shows on a red or green candle. */
+.v-candles .v-chart__dot.halo { fill: #0C101B; stroke: none; }
 .v-key-earn { display: inline-block; width: 12px; height: 0; border-top: 1.5px dashed var(--gold); margin-right: 6px; vertical-align: 3px; }
 
 /* company finances table */

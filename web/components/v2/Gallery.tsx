@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { arrange, GOLD_AT, type Seat } from "./Chamber";
 
 const W = 400, H = 270, CX = 200, BASE = 256, R0 = 52, R1 = 187, D = 240;
-const COLOR: Record<string, string> = { D: "#5B8CFF", R: "#F0565B", I: "#A0A4AE" };
+const COLOR: Record<string, string> = { D: "var(--dem)", R: "var(--rep)", I: "var(--ind)" };
 const GOLD = "#D4A64A";
 
 interface Chair extends Seat { a: number; r: number; x: number; y: number; k: number; z: number; lit: boolean; gold: boolean }

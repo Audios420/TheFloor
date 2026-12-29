@@ -64,7 +64,10 @@ export default function CandleChart({ rows, dots = [], earnings = [], label }: {
           return <rect key={"v" + r.d} x={X(i) - body / 2} y={H - h} width={body} height={h} className={`v-candles__vol ${up ? "v-candles__up" : "v-candles__down"}`} style={at(i)} />;
         })}
         {okDots.map((d, k) => (
-          <circle key={k} cx={X(d.i)} cy={Y(rows[d.i].close)} r={3.8} className={`v-chart__dot ${d.kind}`}><title>{d.label}</title></circle>
+          <g key={k}>
+            {d.kind === "sell" && <circle cx={X(d.i)} cy={Y(rows[d.i].close)} r={5.2} className="v-chart__dot halo" />}
+            <circle cx={X(d.i)} cy={Y(rows[d.i].close)} r={d.kind === "sell" ? 3.6 : 3.8} className={`v-chart__dot ${d.kind}`}><title>{d.label}</title></circle>
+          </g>
         ))}
       </g>
       {scrub.layer}

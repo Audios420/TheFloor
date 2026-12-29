@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { TAB_HREFS, activeTab } from "./tabsCore";
+import { SITE_NAME } from "@/lib/site";
 
 const TABS = [
   { label: "Today", icon: <><path d="M3 18a9 9 0 0 1 18 0" /><path d="M7.5 18a4.5 4.5 0 0 1 9 0" /></> },
@@ -14,7 +15,7 @@ const TABS = [
 export default function TabBar() {
   const on = activeTab(usePathname());
   return (
-    <nav className="v-tabbar" aria-label="TheFloor">
+    <nav className="v-tabbar" aria-label={SITE_NAME}>
       {/* A gold mark that slides to the current tab; hidden on pages that belong to no tab. */}
       <span className={`v-tabbar__ind${on < 0 ? " is-off" : ""}`} style={{ "--tab": Math.max(0, on) } as React.CSSProperties} aria-hidden="true" />
       {TABS.map((t, i) => (

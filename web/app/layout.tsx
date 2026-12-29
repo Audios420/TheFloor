@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from "next";
+import { SITE_NAME } from "@/lib/site";
 import "./globals.css";
 import "./mockup.css";
 import "./extras.css";
 
 export const metadata: Metadata = {
-  title: "Floor Report",
-  description: "Private tracker for stock trades disclosed by U.S. Senators and Representatives.",
+  title: SITE_NAME,
+  description: "What Congress trades, from public STOCK Act disclosures.",
   robots: { index: false, follow: false },
   icons: { icon: "/icon.svg" },
 };

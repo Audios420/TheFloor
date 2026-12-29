@@ -33,7 +33,7 @@
 .v-nowrap { white-space: nowrap; }
 .v-pricetag { color: var(--text); font-weight: 500; }
 .v-live__meta .v-pricefig::after { inset: -1px -4px; }
-.v-pricetag.is-live { color: var(--up); }
+.v-pricetag.is-live { font-weight: 600; }
 /* The dot breathes only for a real-time price in the regular session (live.tsx PriceTag). */
 .v-live__dot--on { animation: v-live-breathe 2s ease-in-out infinite; }
 

@@ -1,0 +1,16 @@
+/* Sign-in page. The rest of its look is the app's own (v2.css). */
+.v-login { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 40px); }
+.v-login__name { margin: 0 0 14px; font: 400 22px/1 var(--serif); color: var(--gold); }
+.v-login .v-title { font-size: 38px; }
+.v-login__lead { margin: 10px 0 0; color: var(--sec); }
+.v-login__form { margin: 0 16px; }
+/* 16px stops iPhones from zooming in when a box is tapped. */
+.v-login__form .v-input { font-size: 16px; }
+.v-login__form .v-btn { min-height: 46px; font-size: 15px; color: #1A1406; }
+.v-login__form .v-err, .v-login__form .v-note { margin: 0; }
+.v-login__form .v-note { font-size: 12px; }
+.v-login__back { margin: 0; font-size: 14px; }
+.v-login__sample { margin-top: 12px; }
+.v-login__points { list-style: none; margin: 18px 0 0; padding: 0 20px; display: grid; gap: 10px; font-size: 14px; color: var(--sec); }
+.v-login__points b { color: var(--text); font-weight: 600; }
+@media (min-width: 900px) { .v-login .v-title { font-size: 48px; } }

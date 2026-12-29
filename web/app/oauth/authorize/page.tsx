@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { checkAuthorize } from "@/lib/oauth";
+import { SITE_NAME } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 // The proxy in front (caddy/Caddyfile) sends Referrer-Policy: no-referrer, under which the browser posts this form with
@@ -27,14 +28,14 @@ export default async function Authorize({ searchParams }: { searchParams: Promis
     <main className="x-login">
       {"error" in r ? (
         <div>
-          <h1>Floor Report.</h1>
+          <h1>{SITE_NAME}</h1>
           <p className="x-err" role="alert">{r.error}</p>
         </div>
       ) : (
         <form method="post" action="/oauth/approve">
-          <h1>Floor Report.</h1>
-          <p><b>{r.ok.clientName}</b> wants read-only access to your Floor Report data: trades, members, stocks, leaderboard and your mirrored portfolios.</p>
-          <p className="x-muted">It will return to <b>{new URL(r.ok.redirectUri).host}</b>. Only allow this if you just added Floor Report as a connector there.</p>
+          <h1>{SITE_NAME}</h1>
+          <p><b>{r.ok.clientName}</b> wants read-only access to your {SITE_NAME} data: trades, members, stocks, leaderboard and your mirrored portfolios.</p>
+          <p className="x-muted">It will return to <b>{new URL(r.ok.redirectUri).host}</b>. Only allow this if you just added {SITE_NAME} as a connector there.</p>
           {FIELDS.map((k) => p.get(k) !== null && <input key={k} type="hidden" name={k} value={p.get(k)!} />)}
           <button className="x-btn x-btn--solid x-btn--wide" name="decision" value="allow">Allow</button>
           <button className="x-btn x-btn--wide" name="decision" value="deny" style={{ marginTop: 10 }}>Deny</button>

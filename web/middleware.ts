@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { COOKIE, ownerName, verifySession } from "@/lib/auth";
+import { loginPath } from "@/lib/nextPath";
 import { USER_HEADER, findUser } from "@/lib/users";
 
 // Node runtime (stable in Next 15.5) so the middleware can check in Postgres that a non-owner user still exists.
@@ -31,11 +32,12 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next({ request: { headers } });
   }
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  // Come back to the page they opened after signing in (a shared stock or member, the consent screen). Only a page
+  // view can be reopened that way, not a posted form.
+  const [path, search = ""] = (req.method === "GET" ? loginPath(pathname, req.nextUrl.search) : "/login").split(/(?=\?)/);
   const url = req.nextUrl.clone();
-  // Come back to the consent screen after signing in.
-  const next = pathname === "/oauth/authorize" ? pathname + req.nextUrl.search : "";
-  url.pathname = "/login";
-  url.search = next ? "?next=" + encodeURIComponent(next) : "";
+  url.pathname = path;
+  url.search = search;
   return NextResponse.redirect(url);
 }
 

@@ -1,25 +1,21 @@
 import type { Metadata, Viewport } from "next";
-import { Instrument_Serif, Inter, JetBrains_Mono } from "next/font/google";
+import { fontVars } from "@/app/fonts";
 import TabBar from "@/components/v2/TabBar";
+import { SITE_NAME } from "@/lib/site";
 import "./v2.css";
 
-// Fonts are downloaded at build time and served from this app, so no request goes to Google from a visitor.
-const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--f-serif", display: "swap" });
-const sans = Inter({ subsets: ["latin"], variable: "--f-sans", display: "swap" });
-const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["500"], variable: "--f-mono", display: "swap" });
-
 export const metadata: Metadata = {
-  title: "TheFloor",
+  title: SITE_NAME,
   description: "What Congress trades, from public STOCK Act disclosures.",
   robots: { index: false, follow: false },
-  appleWebApp: { capable: true, title: "TheFloor", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: SITE_NAME, statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#070A12" };
 
 export default function V2Layout({ children }: { children: React.ReactNode }) {
   return (
-    <div className={`v2 ${serif.variable} ${sans.variable} ${mono.variable}`}>
+    <div className={`v2 ${fontVars}`}>
       <main className="v-main">{children}</main>
       <TabBar />
     </div>

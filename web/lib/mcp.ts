@@ -1,7 +1,8 @@
-// Read-only MCP tools over the Floor Report database. Every estimate is labeled as such.
+// Read-only MCP tools over the site's database. Every estimate is labeled as such.
 import { analytics, one, ownerId, q } from "./db";
 import { CHG_SQL, TRADE_COLS } from "./sql";
 import { ANALYSIS_GUIDE, clusterBuys, memberAnalysisData } from "./analysis";
+import { SITE_NAME } from "./site";
 import { MIN_RANKED, parseHorizon, trackRecords } from "./signals";
 import { V2_TOOLS } from "./mcp-v2";
 import { attachFlags } from "./v2/flags";
@@ -191,7 +192,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "my_alerts",
-    description: "Your Floor Report alert notifications (newest first), plus followed members and watched tickers.",
+    description: `Your ${SITE_NAME} alert notifications (newest first), plus followed members and watched tickers.`,
     inputSchema: { type: "object", properties: { unread_only: { type: "boolean", default: false }, limit: { type: "integer", default: 20, maximum: 100 } } },
     run: async (a) => {
       const uid = await ownerId();
@@ -232,7 +233,7 @@ export const PROMPTS = [
     description: "Summary of a member's trading, track record, signals and potential opportunities to research.",
     arguments: [{ name: "member", description: "Name, e.g. Nancy Pelosi", required: true }],
     text: (args: Record<string, string>) =>
-      `Use the Floor Report analyze_member tool for "${args.member || ""}" and write the analysis it describes: a summary, trading style, ` +
+      `Use the ${SITE_NAME} analyze_member tool for "${args.member || ""}" and write the analysis it describes: a summary, trading style, ` +
       `track record vs the S&P 500, notable signals, potential opportunities to research (with why, risks and conviction), and caveats.`,
   },
   {
@@ -241,7 +242,7 @@ export const PROMPTS = [
     description: "Cluster buys across all members, and which ones look worth researching.",
     arguments: [],
     text: () =>
-      "Use the Floor Report cluster_buys tool, then analyze_member for the two or three members behind the most notable clusters. " +
+      `Use the ${SITE_NAME} cluster_buys tool, then analyze_member for the two or three members behind the most notable clusters. ` +
       "Tell me which tickers look worth researching and why, with risks, how much each has already moved since disclosure, and caveats. " +
       "Estimates come from disclosed ranges; this is research, not investment advice.",
   },
