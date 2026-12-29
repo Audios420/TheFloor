@@ -5,13 +5,14 @@ names for the company's core name (floor/names.py), so subsidiaries with other n
 counted. Amounts are obligations (money committed) per federal fiscal quarter, which starts in October.
 
 contract_rise: a member bought a stock, and the company's awards in the two quarters after the trade's quarter came to
-at least RISE times the two quarters up to it, and at least MIN_RISE more. Contract news is often public before an award
-posts, so this marks a change worth a look, not a link to the trade.
+at least RISE times the two quarters up to it, and at least MIN_RISE more. All four quarters must have been read. Contract
+news is often public before an award posts, so this marks a change worth a look, not a link to the trade.
 """
 from __future__ import annotations
 
 import logging
 import os
+import time
 from datetime import date, timedelta
 
 from .flagstore import replace_flags
@@ -50,9 +51,14 @@ def add_quarters(d: date, n: int) -> date:
 
 
 def sync(c, s: PoliteSession, since: date, budget: int = 400) -> dict:
-    """Awards per quarter for companies traded since `since`, refreshed weekly per company."""
+    """Awards per quarter for companies traded since `since`, refreshed weekly per company.
+
+    USAspending can take 10 seconds an answer, so a sync stops asking after CONTRACTS_MINUTES (0 = no limit). Each company
+    is saved as it's read, and the next sync carries on: companies never read first, then the ones read longest ago."""
     if not enabled():
         return {"skipped": "USASPENDING_ENABLED=0"}
+    minutes = float(os.environ.get("CONTRACTS_MINUTES", "10") or 0)
+    t0 = time.monotonic()
     used, out = 0, {"companies": 0, "quarters": 0, "errors": 0}
     start = date(since.year - 1, 10, 1)
     # The check date is compared as text (YYYY-MM-DD sorts by date). Postgres may test it on every kv row before it looks
@@ -61,9 +67,10 @@ def sync(c, s: PoliteSession, since: date, budget: int = 400) -> dict:
         SELECT t.ticker, max(s.name) AS name FROM trades t JOIN securities s ON s.ticker = t.ticker
         WHERE t.trade_date >= %s AND s.name IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM kv WHERE key = 'usas:' || t.ticker AND value #>> '{}' > (current_date - 7)::text)
-        GROUP BY t.ticker ORDER BY count(*) DESC""", (since,)).fetchall()
+        GROUP BY t.ticker
+        ORDER BY (SELECT value #>> '{}' FROM kv WHERE key = 'usas:' || t.ticker) NULLS FIRST, count(*) DESC""", (since,)).fetchall()
     for r in todo:
-        if used >= budget:
+        if used >= budget or (minutes and time.monotonic() - t0 >= minutes * 60):
             out["budget_hit"] = True
             break
         core = core_name(company_name(r["ticker"], r["name"]))
@@ -100,10 +107,13 @@ def sync(c, s: PoliteSession, since: date, budget: int = 400) -> dict:
 
 def rise_for(trade_date: date, by_q: dict[date, float]) -> dict | None:
     q0 = quarter_start(trade_date)
-    before = by_q.get(add_quarters(q0, -1), 0.0) + by_q.get(q0, 0.0)
+    before_qs = [add_quarters(q0, -1), q0]
     after_qs = [add_quarters(q0, 1), add_quarters(q0, 2)]
-    if any(q not in by_q for q in after_qs):  # wait until both later quarters have data
+    # Wait until both later quarters have data. An earlier quarter that was never read (before the first one fetched) is
+    # unknown, not $0; a quarter without awards is stored as 0.
+    if any(q not in by_q for q in before_qs + after_qs):
         return None
+    before = sum(by_q[q] for q in before_qs)
     after = sum(by_q[q] for q in after_qs)
     if after >= RISE * max(before, 1) and after - before >= MIN_RISE:
         return {"before": round(before), "after": round(after), "from": after_qs[0].isoformat(),

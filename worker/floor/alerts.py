@@ -21,6 +21,9 @@ def short_money(n) -> str:
     if n is None:
         return "?"
     n = int(n)
+    if n >= 999_500_000:  # from here the M form would round to $1000M
+        v = round(n / 1e9, 1)
+        return f"${n / 1e9:.0f}B" if v >= 10 or v == int(v) else f"${v:.1f}B"
     if n >= 1_000_000:
         v = n / 1_000_000
         return f"${v:.0f}M" if v >= 10 or v == int(v) else f"${v:.1f}M"
