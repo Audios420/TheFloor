@@ -199,9 +199,9 @@ def test_new_trade_alerts_go_out_while_an_outside_site_is_slow_and_only_once(db,
     old = db.trade(m, "OLD", traded=today - timedelta(days=30), disclosed=today - timedelta(days=20))
     kv_set(db.c, "alerts_last_trade_id", old)
     kv_set(db.c, "flag_alerts_at", "2026-01-01T00:00:00+00:00")
+    db.execute("DELETE FROM alert_rules")  # the owner's default rules (cli migrate) would count too
     uid = db.execute("INSERT INTO users (username) VALUES ('slow-site-test') RETURNING id").fetchone()["id"]
     db.execute("INSERT INTO follows (user_id, member_id, bell) VALUES (%s, %s, true)", (uid, m))
-    db.execute("DELETE FROM alert_rules WHERE user_id = %s", (uid,))
     db.execute("INSERT INTO alert_rules (user_id, rule, enabled) VALUES (%s, 'flag_hearing', true)", (uid,))
     db.execute("""INSERT INTO alert_settings (user_id, email) VALUES (%s, true)
                   ON CONFLICT (user_id) DO UPDATE SET email = true""", (uid,))
