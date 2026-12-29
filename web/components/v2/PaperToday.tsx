@@ -3,17 +3,18 @@
 import Link from "next/link";
 import { useData } from "./data";
 import type { PaperAcct } from "./PaperTrade";
-import { ErrorLine, Section, Skeleton } from "./ui";
+import { LoadError, Section, Skeleton } from "./ui";
 import { money, pct } from "@/lib/format";
 
 const SHOWN = 2;
 
 export default function PaperToday() {
-  const { data, error } = useData<{ accounts: PaperAcct[] }>("/api/paper");
+  const acct = useData<{ accounts: PaperAcct[] }>("/api/paper");
+  const { data, error } = acct;
   const all = data?.accounts || [];
   return (
     <Section title="Paper trading" action={all.length > SHOWN ? `All ${all.length} accounts ›` : "Open ›"} href="/paper">
-      <ErrorLine text={error} />
+      <LoadError of={[acct]} />
       <div className="v-list">
         {!data ? !error && <Skeleton n={1} h={70} /> : all.length ? all.slice(0, SHOWN).map((x) => (
           <Link key={x.id} href={`/paper/${x.id}`} className="v-card v-li">

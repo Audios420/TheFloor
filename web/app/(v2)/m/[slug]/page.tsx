@@ -6,9 +6,9 @@ import { api } from "@/lib/api";
 import Chamber, { type Seat } from "@/components/v2/Chamber";
 import LineChart from "@/components/v2/LineChart";
 import ScoreRing from "@/components/v2/ScoreRing";
-import { forget, useData } from "@/components/v2/data";
+import { forget, useAction, useData, usePageTitle } from "@/components/v2/data";
 import { grade } from "@/components/v2/grade";
-import { ErrorLine, Footer, Seg, Skeleton, partyName } from "@/components/v2/ui";
+import { ErrorLine, Footer, LoadError, Seg, Skeleton, partyName } from "@/components/v2/ui";
 import type { MemberDetail } from "@/lib/types";
 import { day, pct, shortMoney, shortRange } from "@/lib/format";
 import TradeCard, { type V2Trade } from "@/components/v2/TradeCard";
@@ -25,16 +25,16 @@ const WHOSE: Record<string, string> = { Self: "Their own", Spouse: "Spouse", Joi
 export default function MemberPage() {
   const { slug } = useParams<{ slug: string }>();
   const router = useRouter();
-  const { data: m, error, reload } = useData<MemberDetail>(`/api/members/${slug}`);
+  const member = useData<MemberDetail>(`/api/members/${slug}`);
+  const { data: m, error, reload } = member;
+  usePageTitle(m?.full_name || "Member");
   const { data: ch } = useData<{ seats: Seat[] }>("/api/v2/chamber");
   const [period, setPeriod] = useState<P>("1Y");
-  const [busy, setBusy] = useState(false);
+  const { busy, error: actErr, run } = useAction();
 
-  const follow = async () => {
-    if (!m) return;
-    setBusy(true);
-    try { await api("/api/follows", { json: { member_id: m.id, follow: !m.following } }); forget("/api/alerts"); reload(); } finally { setBusy(false); }
-  };
+  const follow = () => m && run(async () => {
+    await api("/api/follows", { json: { member_id: m.id, follow: !m.following } }); forget("/api/alerts"); await reload();
+  });
 
   const t90 = m?.track.find((t) => t.horizon === 90);
   const ranked = !!t90 && t90.n >= 10;
@@ -56,8 +56,9 @@ export default function MemberPage() {
         <button type="button" className="v-back" onClick={() => (history.length > 1 ? router.back() : router.push("/members"))}>‹ Back</button>
         {m && <button type="button" className={`v-btn${m.following ? "" : " v-btn--gold"}`} onClick={follow} disabled={busy}>{m.following ? "Following" : "Follow"}</button>}
       </div>
-      <ErrorLine text={error} />
-      {!m ? <div className="v-stack"><Skeleton n={3} h={140} /></div> : (
+      <ErrorLine error={actErr} />
+      <LoadError page of={[member]} links={[{ href: "/members", label: "Find a member" }]} />
+      {!m ? !error && <div className="v-stack"><Skeleton n={3} h={140} /></div> : (
         <>
           <div className="v-profile">
             {ch && <div style={{ maxWidth: 230, margin: "0 auto" }}><Chamber seats={ch.seats} highlight={m.slug} interactive={false} /></div>}
@@ -66,6 +67,8 @@ export default function MemberPage() {
             {m.committees.length > 0 && <p className="v-muted">{m.committees.slice(0, 4).map((c) => c.name.replace(/^(House|Senate) (Committee on )?/, "")).join(" · ")}</p>}
           </div>
 
+          <div className="v-two">
+          <div>
           <div className="v-gradecard">
             {ranked ? <ScoreRing score={Math.max(5, Math.min(100, 50 + (t90!.shrunk ?? 0) * 10))} label={g} size={96} title={`Grade ${g}`} />
               : gap?.measured ? <ScoreRing score={gap.measured * 10} label={`${gap.measured}/10`} size={96} title={`${gap.measured} of the 10 measured buys a grade needs`} />
@@ -74,17 +77,17 @@ export default function MemberPage() {
               <p className="v-eyebrow" style={{ fontSize: 10 }}>If you copied their buys</p>
               {t90 && t90.n > 0 ? (
                 <>
-                  <h3>Beat the S&amp;P 500 on {Math.round((100 * t90.hits) / t90.n)}% of {t90.n} {t90.n === 1 ? "buy" : "buys"}</h3>
+                  <h2>Beat the S&amp;P 500 on {Math.round((100 * t90.hits) / t90.n)}% of {t90.n} {t90.n === 1 ? "buy" : "buys"}</h2>
                   <p>{t90.mean_excess === null ? "" : `${pts(t90.mean_excess)} points on average, 90 days after each disclosure.`}{gap ? ` ${gap.text}` : ""}</p>
                 </>
-              ) : gap && <><h3>{gap.title}</h3><p>{gap.text}</p></>}
+              ) : gap && <><h2>{gap.title}</h2><p>{gap.text}</p></>}
             </div>
           </div>
 
           {/* When none of their buys can ever be measured, the card above has said why; a second box would only repeat it. */}
           {!never && (
             <div className="v-card v-panel">
-              <div className="v-panel__head"><h3>Copied on disclosure</h3></div>
+              <div className="v-panel__head"><h2>Copied on disclosure</h2></div>
               <div className="v-horizons" style={{ marginTop: 0 }}>
                 {m.track.map((t) => {
                   const due = t.n ? null : boxDue(t, today);
@@ -102,7 +105,7 @@ export default function MemberPage() {
 
           {!(never && ownNever) && (
             <div className="v-card v-panel">
-              <div className="v-panel__head"><h3>From the day they bought</h3></div>
+              <div className="v-panel__head"><h2>From the day they bought</h2></div>
               {ownNever ? <p className="v-muted">{ownNever}</p> : (
                 <>
                   <div className="v-own">
@@ -129,7 +132,7 @@ export default function MemberPage() {
 
           <div className="v-card v-panel">
             <div className="v-panel__head">
-              <h3>Their portfolio</h3>
+              <h2>Their portfolio</h2>
               <Seg label="Period" value={period} onChange={setPeriod} options={(["1M", "3M", "1Y", "All"] as P[]).map((v) => ({ v, label: v }))} />
             </div>
             {prof && noEstimate ? <p className="v-muted">{portfolioGap(m.counts, m.own[0], period, prof.ret.All !== null)}</p> : prof && series ? (
@@ -144,6 +147,8 @@ export default function MemberPage() {
             ) : <p className="v-muted">{m.profile_error ? "The estimates service didn't answer, so this chart is missing." : "No estimate for this period."}</p>}
           </div>
 
+          </div>
+          <div>
           {prof && (
             <div className="v-tiles">
               <div className="v-card v-tile">{prof.est_low !== null ? <b>{shortMoney(prof.est_low)}–{shortMoney(prof.est_high)}</b> : <b className="is-word">{prof.ret.All !== null ? "All sold" : "No estimate"}</b>}<small>Est. portfolio</small></div>
@@ -157,7 +162,7 @@ export default function MemberPage() {
             const total = m.family.reduce((n, f) => n + (f.volume || 0), 0) || 1;
             return (
               <div className="v-card v-panel">
-                <div className="v-panel__head"><h3>Whose account</h3></div>
+                <div className="v-panel__head"><h2>Whose account</h2></div>
                 {m.family.map((f) => (
                   <div key={f.owner} style={{ padding: "8px 0" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
@@ -190,7 +195,7 @@ export default function MemberPage() {
 
           {prof && prof.holdings.length > 0 && (
             <div className="v-card v-panel">
-              <div className="v-panel__head"><h3>Top holdings</h3></div>
+              <div className="v-panel__head"><h2>Top holdings</h2></div>
               {prof.holdings.slice(0, 6).map((hh) => (
                 <Link key={hh.ticker} href={`/s/${hh.ticker}`} style={{ display: "block", padding: "8px 0" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
@@ -203,10 +208,13 @@ export default function MemberPage() {
             </div>
           )}
 
+          </div>
+          </div>
+
           {prof && prof.history.length > 0 && (
             <section className="v-section">
               <header className="v-section__head"><h2>Trades</h2><Link href={`/trades?q=${encodeURIComponent(m.full_name)}`}>All {prof.trades_total} ›</Link></header>
-              <div className="v-list">
+              <div className="v-list v-list--wide">
                 {prof.history.slice(0, 15).map((t) => {
                   const sale = t.type === "sell" && !t.option ? saleMove(t.chg, t.chg_disc) : null;
                   return (

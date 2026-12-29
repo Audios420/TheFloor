@@ -15,7 +15,8 @@ const TABS = [
 export default function TabBar() {
   const on = activeTab(usePathname());
   return (
-    <nav className="v-tabbar" aria-label={SITE_NAME}>
+    <nav className="v-tabbar" aria-label="Main">
+      <span className="v-tabbar__name" aria-hidden="true">{SITE_NAME}</span>
       {/* A gold mark that slides to the current tab; hidden on pages that belong to no tab. */}
       <span className={`v-tabbar__ind${on < 0 ? " is-off" : ""}`} style={{ "--tab": Math.max(0, on) } as React.CSSProperties} aria-hidden="true" />
       {TABS.map((t, i) => (

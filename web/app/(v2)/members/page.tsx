@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
-import { useData } from "@/components/v2/data";
-import { ErrorLine, Footer, Seg, Skeleton } from "@/components/v2/ui";
+import { useState } from "react";
+import { useData, usePageTitle, useSearch } from "@/components/v2/data";
+import SearchBox from "@/components/v2/SearchBox";
+import { Footer, LoadError, Seg, Skeleton } from "@/components/v2/ui";
 import { pct, shortMoney } from "@/lib/format";
 import { dueDay, isDue, todayIso } from "@/lib/v2/trackCore";
 import { grade } from "@/components/v2/grade";
@@ -12,6 +12,7 @@ type View = "record" | "returns" | "active";
 type H = "30" | "90" | "180";
 interface TrackRow { slug: string; full_name: string; party: string | null; state: string | null; chamber: string; n: number; hits: number; hit_rate: number | null; mean_excess: number | null; shrunk: number | null; ranked: boolean }
 interface LbRow { slug: string; full_name: string; party: string | null; state: string | null; chamber: string; est_return: number | null; spy_return: number | null; trades: number; biggest_low: number | null; biggest_high: number | null }
+interface Found { slug: string; full_name: string; party: string | null; state: string | null; chamber: string; trades: number }
 interface WaitRow { slug: string; full_name: string; party: string | null; state: string | null; chamber: string; waiting: number; next_due: string }
 
 const who = (r: { chamber: string; party: string | null; state: string | null }) => `${r.chamber === "Senate" ? "Senator" : "Representative"} · ${r.party || "?"}-${r.state || "?"}`;
@@ -19,18 +20,12 @@ const who = (r: { chamber: string; party: string | null; state: string | null })
 export default function MembersPage() {
   const [view, setView] = useState<View>("record");
   const [h, setH] = useState<H>("90");
-  const [q, setQ] = useState("");
-  const [found, setFound] = useState<any[] | null>(null);
+  usePageTitle("Members");
+  const s = useSearch<{ members: Found[]; close: boolean }>((q) => "/api/members?q=" + q, 2);
   const track = useData<{ rows: TrackRow[]; waiting?: WaitRow[] }>(view === "record" ? `/api/signals/track-records?h=${h}` : null);
   const lb = useData<{ rows: LbRow[] }>(view === "returns" ? "/api/leaderboard?tab=ret&p=1Y&entry=disc" : view === "active" ? "/api/leaderboard?tab=active&p=1Y" : null);
 
   const today = todayIso();
-
-  useEffect(() => {
-    if (q.trim().length < 2) { setFound(null); return; }
-    const t = setTimeout(() => api<{ members: any[] }>("/api/members?q=" + encodeURIComponent(q.trim())).then((d) => setFound(d.members)).catch(() => setFound([])), 200);
-    return () => clearTimeout(t);
-  }, [q]);
 
   return (
     <>
@@ -38,15 +33,17 @@ export default function MembersPage() {
         <p className="v-eyebrow">Report cards</p>
         <h1 className="v-title">Members</h1>
       </header>
-      <input className="v-search" type="search" placeholder="Find a member" aria-label="Find a member" value={q} onChange={(e) => setQ(e.target.value)} />
-      {found ? (
-        <div className="v-list" style={{ marginTop: 12 }}>
-          {found.length ? found.map((m) => (
+      <SearchBox s={s} label="Find a member" count={s.found?.members.length} close={s.found?.close}
+        empty="No member by that name." elsewhere="stocks" />
+      {s.active ? (
+        <div className="v-list v-list--wide" style={{ marginTop: 12 }}>
+          {!s.found && s.busy && <Skeleton n={3} h={60} />}
+          {s.found?.members.map((m) => (
             <Link key={m.slug} href={`/m/${m.slug}`} className="v-card v-li">
               <div className="v-li__main"><b>{m.full_name}</b><small className={`p-${m.party || "I"}`}>{who(m)}</small></div>
-              <div className="v-li__end">{m.trades} trades</div>
+              <div className="v-li__end">{m.trades} {m.trades === 1 ? "trade" : "trades"}</div>
             </Link>
-          )) : <p className="v-empty">No member by that name.</p>}
+          ))}
         </div>
       ) : (
         <>
@@ -59,9 +56,9 @@ export default function MembersPage() {
               : view === "returns" ? "Estimated 1-year return of each member's portfolio, entering trades on their disclosure dates. Needs 5+ trades."
               : "Most trades disclosed in the last year."}
           </p>
-          <ErrorLine text={track.error || lb.error} />
-          <div className="v-list">
-            {view === "record" && (!track.data ? <Skeleton n={6} h={64} /> : track.data.rows.map((r, i) => (
+          <LoadError of={view === "record" ? [track] : [lb]} />
+          <div className="v-list v-list--wide">
+            {view === "record" && (!track.data ? !track.error && <Skeleton n={6} h={64} /> : track.data.rows.map((r, i) => (
               <Link key={r.slug} href={`/m/${r.slug}`} className={`v-card v-li${r.ranked ? "" : " is-grey"}`}>
                 <span className="v-rank">{r.ranked ? i + 1 : ""}</span>
                 <span className={`v-grade${r.ranked ? "" : " v-grade--n"}`} title={r.ranked ? undefined : `${r.n} of the 10 measured buys a grade needs`}>{r.ranked ? grade(r.shrunk, true) : `${r.n}/10`}</span>
@@ -69,7 +66,7 @@ export default function MembersPage() {
                 <div className="v-li__end"><b className={(r.mean_excess ?? 0) >= 0 ? "up" : "down"}>{r.mean_excess === null ? "–" : (r.mean_excess > 0 ? "+" : "") + r.mean_excess.toFixed(1)}</b>pts · {r.hit_rate ?? "–"}% of {r.n}</div>
               </Link>
             )))}
-            {view !== "record" && (!lb.data ? <Skeleton n={6} h={64} /> : lb.data.rows.map((r, i) => (
+            {view !== "record" && (!lb.data ? !lb.error && <Skeleton n={6} h={64} /> : lb.data.rows.map((r, i) => (
               <Link key={r.slug} href={`/m/${r.slug}`} className="v-card v-li">
                 <span className="v-rank">{i + 1}</span>
                 <div className="v-li__main"><b>{r.full_name}</b><small className={`p-${r.party || "I"}`}>{who(r)}</small></div>
@@ -87,7 +84,7 @@ export default function MembersPage() {
             <section className="v-section">
               <header className="v-section__head"><h2>Not measured yet</h2></header>
               <p className="v-note v-pad" style={{ marginTop: 0, marginBottom: 12 }}>Their stock buys became public less than {h} days ago. The date is when the first result is due.</p>
-              <div className="v-list">
+              <div className="v-list v-list--wide">
                 {track.data.waiting.map((r) => (
                   <Link key={r.slug} href={`/m/${r.slug}`} className="v-card v-li">
                     <div className="v-li__main"><b>{r.full_name}</b><small className={`p-${r.party || "I"}`}>{who(r)}</small></div>

@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { forget, useData } from "@/components/v2/data";
-import { ErrorLine, Footer, Section, Skeleton } from "@/components/v2/ui";
+import { forget, useAction, useData, usePageTitle } from "@/components/v2/data";
+import { ErrorLine, Footer, LoadError, Section, Skeleton } from "@/components/v2/ui";
 
 interface Alerts {
   follows: { id: number; slug: string; full_name: string; party: string | null; state: string | null; chamber: string; bell: boolean }[];
@@ -20,11 +20,12 @@ export default function YouPage() {
   const p = useData<{ portfolios: unknown[] }>("/api/portfolios");
   const pa = useData<{ accounts: unknown[] }>("/api/paper");
   const me = useData<{ username: string; owner: boolean }>("/api/me");
-  const [busy, setBusy] = useState(false);
-  const markRead = async () => { setBusy(true); try { await api("/api/notifications", { method: "POST" }); forget("/api/alerts"); a.reload(); } finally { setBusy(false); } };
+  usePageTitle("You");
+  const { busy, error: actErr, run } = useAction();
+  const markRead = () => run(async () => { await api("/api/notifications", { method: "POST" }); forget("/api/alerts"); a.reload(); });
   const refresh = () => { forget("/api/alerts"); forget("/api/watchlist"); a.reload(); };
-  const follow = async (member_id: number, json: { follow: boolean; bell?: boolean }) => { await api("/api/follows", { json: { member_id, ...json } }); refresh(); };
-  const watch = async (ticker: string, json: { enabled?: boolean; remove?: boolean }) => { await api("/api/watches", { json: { ticker, ...json } }); refresh(); };
+  const follow = (member_id: number, json: { follow: boolean; bell?: boolean }) => run(async () => { await api("/api/follows", { json: { member_id, ...json } }); refresh(); });
+  const watch = (ticker: string, json: { enabled?: boolean; remove?: boolean }) => run(async () => { await api("/api/watches", { json: { ticker, ...json } }); refresh(); });
   const [all, setAll] = useState(false);
   const SHOWN = 8;
   return (
@@ -42,15 +43,18 @@ export default function YouPage() {
           </svg>
         </Link>
       </header>
-      <ErrorLine text={a.error || p.error} />
+      <ErrorLine error={actErr} />
+      <LoadError of={[a, p, pa]} />
+      <div className="v-two">
+      <div>
       <Section title={a.data?.unread ? `Alerts · ${a.data.unread} new` : "Alerts"}>
         {!!a.data?.unread && <div className="v-row" style={{ marginTop: 0 }}><button type="button" className="v-btn" onClick={markRead} disabled={busy}>Mark all read</button></div>}
         <div className="v-list">
-          {!a.data ? <Skeleton n={3} h={60} /> : a.data.notifications.length ? a.data.notifications.slice(0, all ? 20 : SHOWN).map((n) => {
+          {!a.data ? !a.error && <Skeleton n={3} h={60} /> : a.data.notifications.length ? a.data.notifications.slice(0, all ? 20 : SHOWN).map((n) => {
             const href = n.slug ? `/m/${n.slug}` : n.ticker ? `/s/${n.ticker}` : "#";
             return (
-              <Link key={n.id} href={href} className="v-card v-li" style={n.read_at ? { opacity: 0.6 } : undefined}>
-                {!n.read_at && <span style={{ width: 8, height: 8, borderRadius: 4, background: "var(--gold)", flex: "none" }} aria-label="New" />}
+              <Link key={n.id} href={href} className="v-card v-li" data-read={n.read_at ? "" : undefined}>
+                {!n.read_at && <span style={{ width: 8, height: 8, borderRadius: 4, background: "var(--gold)", flex: "none" }} role="img" aria-label="New" />}
                 <div className="v-li__main"><b>{n.title}</b>{n.body && <small>{n.body}</small>}</div>
                 <div className="v-li__end">{new Date(n.created_at).toLocaleDateString()}</div>
               </Link>
@@ -62,6 +66,8 @@ export default function YouPage() {
         <div className="v-row" style={{ justifyContent: "center" }}><button type="button" className="v-btn" onClick={() => setAll(true)}>Show {Math.min(20, a.data.notifications.length) - SHOWN} more</button></div>
       )}
       <Link href="/settings#alerts" className="v-note v-more">Alert rules and how alerts reach you are in Settings ›</Link>
+      </div>
+      <div>
       <Section title="Paper trading">
         <div className="v-list"><Link href="/paper" className="v-card v-li">
           <div className="v-li__main"><b>Your paper accounts and member portfolios</b>
@@ -92,6 +98,8 @@ export default function YouPage() {
           )) : a.data && <p className="v-empty">Watch a stock from its page.</p>}
         </div>
       </Section>
+      </div>
+      </div>
       <Footer />
     </>
   );

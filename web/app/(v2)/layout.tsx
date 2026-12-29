@@ -16,7 +16,8 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 export default function V2Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className={`v2 ${fontVars}`}>
-      <main className="v-main">{children}</main>
+      <a href="#main" className="v-skip">Skip to the page</a>
+      <main className="v-main" id="main" tabIndex={-1}>{children}</main>
       <TabBar />
     </div>
   );

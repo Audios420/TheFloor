@@ -50,7 +50,7 @@ export default function TradeCard({ t, hideMember, className }: { t: V2Trade; hi
   return (
     <article className={`v-card v-trade${className ? " " + className : ""}`}>
       {/* The whole card opens the trade's page; the links inside it sit above this one. */}
-      <Link href={`/t/${t.id}`} className="v-trade__open" aria-label={`${PAST[t.type]} ${t.ticker || t.company || t.asset}: open this trade`} />
+      <Link href={`/t/${t.id}`} className="v-trade__open" aria-label={`${hideMember ? "" : t.full_name + " "}${hideMember ? PAST[t.type] : PAST[t.type].toLowerCase()} ${t.ticker || t.company || t.asset}: open this trade`} />
       <div className="v-trade__main">
         {t.floor_score !== null && t.floor_score !== undefined
           ? <ScoreRing score={t.floor_score} />

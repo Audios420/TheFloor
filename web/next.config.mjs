@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Send each page's title in its head, not streamed into the body later, so usePageTitle (components/v2/data.ts) can keep it.
+  htmlLimitedBots: /.*/,
   output: "standalone",
   poweredByHeader: false,
   serverExternalPackages: ["pg"],

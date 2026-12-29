@@ -142,8 +142,9 @@ export function NewPortfolio({ onDone }: { onDone: () => void }) {
   const [msg, setMsg] = useState<Msg>(null);
   useEffect(() => {
     if (q.trim().length < 2) { setHits([]); return; }
-    const t = setTimeout(() => api<{ members: MemberHit[] }>(`/api/members?q=${encodeURIComponent(q.trim())}`).then((x) => setHits(x.members.slice(0, 6))).catch(() => {}), 200);
-    return () => clearTimeout(t);
+    let live = true;
+    const t = setTimeout(() => api<{ members: MemberHit[] }>(`/api/members?q=${encodeURIComponent(q.trim())}`).then((x) => { if (live) setHits(x.members.slice(0, 6)); }).catch((e) => { if (live) setMsg({ ok: false, text: (e as Error).message }); }), 200);
+    return () => { live = false; clearTimeout(t); };
   }, [q]);
   async function create(e: React.FormEvent) {
     e.preventDefault();

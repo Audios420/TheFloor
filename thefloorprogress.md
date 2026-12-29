@@ -411,6 +411,22 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
       grey, chart dots are solid for a buy and a ring for a sale, and late filings are bold.
     - Sales say "Up 11.0% after they sold", measured from the trade date, in plain text (`saleMove` in `lib/v2/tradeCore.ts`).
 
+47. **Search, errors, accessibility and a computer layout** (2026-12-29, branch `claude/project-thread-hdjwxj`; the last four items of the
+    experience study, built from their one-line descriptions because the study itself isn't in this repo).
+    - **Search** ranks by how well the name matches, then by trades (`web/lib/searchCore.ts`, tested; `web/lib/search.ts` holds the lists in
+      memory for a minute). Ford comes before Hartford, and last name Scott before first name Scott. Titles, accents and punctuation don't matter, "google" finds Alphabet,
+      and a close spelling is tried, and said, only when nothing matches as typed. Trades, its CSV and the connector use the same matching:
+      a search that is a ticker ("F") means that stock. The connector never guesses a member from a misspelling.
+    - **When something fails:** `web/lib/errorsCore.ts` has the words, `LoadError` in `components/v2/ui.tsx` shows them with Try again and
+      other places to go, and pages load again by themselves when the connection returns. A page's data has 45 seconds to arrive. `app/(v2)/error.tsx`,
+      `app/global-error.tsx` and `app/not-found.tsx` cover crashes and wrong addresses. Buttons that fail (`useAction`) say so. Use `useSearch`,
+      `useAction` and `LoadError` in new screens; a failed request must never look like an empty list.
+    - **Accessibility:** each screen has its own title, a skip link, panels that are real dialogs (`Sheet`), the members who traded listed by name
+      under the chamber, a button that stops Today's moving parts, dark text on gold buttons (it was light by accident), visible box edges.
+      `htmlLimitedBots` in `next.config.mjs` keeps the title in the page head so `usePageTitle` can set it.
+    - **Computers (1024px and up):** tabs down the left, pages in two columns, Trades filters always open. All in the last block of `v2.css`
+      (`v-two`, `v-cols`, `v-list--wide`, `v-side`); the order on the page is the same as on a phone.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

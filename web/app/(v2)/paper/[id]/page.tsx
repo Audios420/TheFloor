@@ -2,11 +2,10 @@
 // One paper account: value against the S&P 500, holdings, orders, splits and dividends, and rename, reset or delete.
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
 import { api } from "@/lib/api";
-import { forget, useData } from "@/components/v2/data";
+import { forget, useAction, useData, usePageTitle } from "@/components/v2/data";
 import { SOURCE_NAME, since, usd, type PaperAcct } from "@/components/v2/PaperTrade";
-import { ErrorLine, Footer, Section, Skeleton } from "@/components/v2/ui";
+import { ErrorLine, Footer, LoadError, Section, Skeleton } from "@/components/v2/ui";
 import { money, pct } from "@/lib/format";
 
 interface Holding { ticker: string; name: string | null; shares: number; cost: number; price: number | null; price_at: string | null; value: number | null; gain: number | null; gain_pct: number | null }
@@ -20,13 +19,10 @@ export default function PaperAccountPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const d = useData<Detail>(`/api/paper/${id}`);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const act = async (fn: () => Promise<unknown>) => {
-    setBusy(true); setErr("");
-    try { await fn(); forget("/api/paper"); d.reload(); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
-  };
+  const { busy, error: actErr, run } = useAction();
+  const act = (fn: () => Promise<unknown>) => run(async () => { await fn(); forget("/api/paper"); d.reload(); });
   const a = d.data?.account;
+  usePageTitle(a?.name || "Paper account");
   const rename = () => {
     const name = window.prompt("New name for this account", a?.name || "");
     if (name !== null && name.trim()) act(() => api(`/api/paper/${id}`, { method: "PATCH", json: { name } }));
@@ -37,14 +33,15 @@ export default function PaperAccountPage() {
   };
   const remove = () => {
     if (!window.confirm(`Delete ${a?.name}? Its holdings and history go too.`)) return;
-    act(async () => { await api(`/api/paper/${id}`, { method: "DELETE" }); forget("/api/paper"); router.push("/paper"); });
+    run(async () => { await api(`/api/paper/${id}`, { method: "DELETE" }); forget("/api/paper"); router.push("/paper"); });
   };
   const beat = a && a.spy_ret_pct !== null ? a.ret_pct - a.spy_ret_pct : null;
   return (
     <>
       <div className="v-row" style={{ marginTop: 0 }}><Link href="/paper" className="v-back">‹ Paper trading</Link></div>
-      <ErrorLine text={d.error || err} />
-      {!a ? <div className="v-stack"><Skeleton n={2} h={120} /></div> : (
+      <ErrorLine error={actErr} />
+      <LoadError page of={[d]} links={[{ href: "/paper", label: "Your accounts" }]} />
+      {!a ? !d.error && <div className="v-stack"><Skeleton n={2} h={120} /></div> : (
         <>
           <header className="v-head">
             <p className="v-eyebrow">Since {since(a.started_at)} · started with {usd(a.starting_cash)}</p>
@@ -56,6 +53,7 @@ export default function PaperAccountPage() {
             <div className="v-card v-tile"><b className={(a.spy_ret_pct ?? 0) >= 0 ? "up" : "down"}>{pct(a.spy_ret_pct)}</b><small>S&P 500 (SPY)</small></div>
           </div>
           {beat !== null && <p className="v-note" style={{ margin: "8px 20px 0" }}>{Math.abs(beat) < 0.05 ? "Even with the S&P 500 since the account started." : `${beat > 0 ? "Ahead of" : "Behind"} the S&P 500 by ${Math.abs(beat).toFixed(1)} points since the account started.`} Cash: {usd(a.cash)}.</p>}
+          <div className="v-two">
           <Section title="Holdings">
             <div className="v-list">
               {a.holdings.length ? a.holdings.map((h) => (
@@ -80,6 +78,7 @@ export default function PaperAccountPage() {
               )) : <p className="v-empty">No orders yet.</p>}
             </div>
           </Section>
+          </div>
           {!!d.data!.events.length && (
             <Section title="Splits and dividends">
               <div className="v-list">

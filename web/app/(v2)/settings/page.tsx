@@ -8,8 +8,8 @@ import SiteVersion from "@/components/v2/SiteVersion";
 import SenateFile from "@/components/v2/SenateFile";
 import { ChangePassword, Delivery, Users } from "@/components/v2/Settings";
 import { api } from "@/lib/api";
-import { forget, useData } from "@/components/v2/data";
-import { ErrorLine, Footer, Section, Skeleton } from "@/components/v2/ui";
+import { forget, useAction, useData, usePageTitle } from "@/components/v2/data";
+import { ErrorLine, Footer, LoadError, Section, Skeleton } from "@/components/v2/ui";
 
 interface Alerts {
   rules: { rule: string; enabled: boolean; threshold: number | null }[];
@@ -39,11 +39,13 @@ const LEVELS = [60, 70, 80, 90];
 export default function SettingsPage() {
   const a = useData<Alerts>("/api/alerts");
   const me = useData<{ username: string; owner: boolean }>("/api/me");
+  usePageTitle("Settings");
+  const { error: actErr, run } = useAction();
   const refresh = () => { forget("/api/alerts"); a.reload(); };
-  const setRule = async (rule: string, enabled: boolean, threshold?: number) => {
+  const setRule = (rule: string, enabled: boolean, threshold?: number) => run(async () => {
     await api("/api/rules", { json: { rule, enabled, threshold } }); refresh();
-  };
-  const signOut = async () => { await fetch("/api/logout", { method: "POST" }); location.href = "/login"; };
+  });
+  const signOut = () => run(async () => { await api("/api/logout", { method: "POST" }); location.href = "/login"; });
   const on = a.data ? a.data.rules.filter((r) => r.enabled).length : null;
   const jump = [["alerts", "Alerts"], ...(me.data?.owner ? [["data", "Data and updates"]] : []), ["account", "Account"]];
   return (
@@ -58,11 +60,12 @@ export default function SettingsPage() {
       <nav className="v-opts v-jump" aria-label="Settings sections">
         {jump.map(([id, label]) => <a key={id} href={`#${id}`} className="v-opt">{label}</a>)}
       </nav>
-      <ErrorLine text={a.error} />
-
+      <ErrorLine error={actErr} />
+      <LoadError of={[a]} />
+      <div className="v-two">
       <div id="alerts" className="v-anchor">
         <Section title={on === null ? "Alerts" : `Alerts · ${on} of ${RULE_GROUPS.reduce((n, g) => n + g.rules.length, 0)} on`}>
-          {!a.data ? <div className="v-list"><Skeleton n={3} h={56} /></div> : RULE_GROUPS.map((g) => (
+          {!a.data ? !a.error && <div className="v-list"><Skeleton n={3} h={56} /></div> : RULE_GROUPS.map((g) => (
             <div key={g.title} style={{ marginBottom: 14 }}>
               <p className="v-sub">{g.title}</p>
               <div className="v-list">
@@ -92,6 +95,7 @@ export default function SettingsPage() {
         </Section>
       </div>
 
+      <div>
       {me.data?.owner && (
         <div id="data" className="v-anchor">
           <Section title="Data and updates"><SyncNow /><div style={{ marginTop: 12 }}><SenateFile /></div><div style={{ marginTop: 12 }}><SiteVersion /></div></Section>
@@ -106,6 +110,8 @@ export default function SettingsPage() {
             <button type="button" className="v-card v-li" onClick={signOut} style={{ textAlign: "left", width: "100%" }}><div className="v-li__main"><b>Sign out</b></div></button>
           </div>
         </Section>
+      </div>
+      </div>
       </div>
       <Footer />
     </>

@@ -4,6 +4,7 @@ import { plan, type EventRow } from "./callsPlan";
 import { one, ownerId, q } from "./db";
 import { accountsFor, events, orders, spyNow, summary } from "./paper";
 import { feedRows } from "./feed";
+import { findMember } from "./search";
 import { SCORE_NOTE, scoreContext } from "./v2/score";
 import { withScores } from "./v2/withScores";
 import { topScores } from "./v2/topScores";
@@ -109,11 +110,7 @@ export const V2_TOOLS: McpTool[] = [
       required: ["member"],
     },
     run: async (a) => {
-      const s = String(a.member || "").trim().toLowerCase();
-      if (!s) throw new Error("member is required");
-      const m = await one<{ id: number; slug: string; full_name: string }>(`
-        SELECT m.id, m.slug, m.full_name FROM members m WHERE m.slug = $1 OR lower(m.full_name) LIKE $2
-        ORDER BY (m.slug = $1) DESC, (SELECT count(*) FROM trades t WHERE t.member_id = m.id) DESC LIMIT 1`, [s, "%" + s + "%"]);
+      const m = await findMember(a.member);
       if (!m) throw new Error(`No member matches "${a.member}". Try search_members.`);
       const [byOwner, family] = await Promise.all([
         q(`SELECT coalesce(t.owner, 'Self') AS owner, count(*)::int AS trades,

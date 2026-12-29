@@ -3,14 +3,15 @@ import type React from "react";
 import { useState } from "react";
 import { pct, shortMoney } from "@/lib/format";
 import { useData } from "./data";
-import { Seg, Skeleton } from "./ui";
+import { LoadError, Seg, Skeleton } from "./ui";
 
 interface Row { sector: string; buys: number; sells: number; net: number; trades: number; members: number; ret: number | null; stocks: number | null }
 
 /** Congress money flow by sector: net estimated buying or selling, beside each sector's average stock move. */
 export default function MoneyFlow() {
   const [days, setDays] = useState<"30" | "90">("90");
-  const { data } = useData<{ days: number; sectors: Row[] }>(`/api/v2/flow?days=${days}`);
+  const flow = useData<{ days: number; sectors: Row[] }>(`/api/v2/flow?days=${days}`);
+  const { data, error } = flow;
   const rows = data?.sectors || [];
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.net)));
   return (
@@ -19,11 +20,14 @@ export default function MoneyFlow() {
         <h3>Net buying by sector</h3>
         <Seg label="Days" value={days} onChange={setDays} options={[{ v: "30", label: "30D" }, { v: "90", label: "90D" }]} />
       </div>
-      {!data ? <Skeleton n={1} h={160} /> : rows.length ? (
+      <LoadError of={[flow]} />
+      {!data ? !error && <Skeleton n={1} h={160} /> : rows.length ? (
         <div key={days} className="v-flow" role="table" aria-label={`Net buying by sector over ${days} days, and the sector's average move`}>
+          <div role="row" style={{ display: "contents" }}>
           <small className="v-muted" role="columnheader">Sector</small>
           <small className="v-muted" role="columnheader" style={{ textAlign: "center" }}>Selling · Buying</small>
           <small className="v-muted v-flow__ret" role="columnheader">Stocks</small>
+          </div>
           {rows.map((r, i) => (
             <div key={r.sector} role="row" style={{ display: "contents" }}>
               <span role="cell" title={`${r.trades} trades by ${r.members} members`}>{r.sector}</span>
