@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { one, q } from "@/lib/db";
+import { searchStocks } from "@/lib/search";
 import { CHG_SQL, TRADE_COLS, bullishBuy } from "@/lib/sql";
 
 export const dynamic = "force-dynamic";
@@ -7,13 +8,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const s = (req.nextUrl.searchParams.get("q") || "").trim();
   if (s) {
-    const rows = await q(`
-      SELECT t.ticker, coalesce(sec.name, max(t.asset)) AS name, count(*)::int AS trades, max(t.disclosure_date) AS last
-      FROM trades t LEFT JOIN securities sec ON sec.ticker = t.ticker
-      WHERE t.ticker IS NOT NULL AND (t.ticker LIKE $1 OR lower(coalesce(sec.name, t.asset)) LIKE $2)
-      GROUP BY t.ticker, sec.name ORDER BY (t.ticker = $3) DESC, trades DESC LIMIT 15`,
-      [s.toUpperCase() + "%", "%" + s.toLowerCase() + "%", s.toUpperCase()]);
-    return NextResponse.json({ results: rows });
+    const { stocks, close } = await searchStocks(s.slice(0, 60), 15);
+    return NextResponse.json({ results: stocks, close });
   }
   const featured = await one(`
     SELECT t.ticker, sec.name, count(*) FILTER (WHERE ${bullishBuy("t")})::int AS buys,

@@ -35,7 +35,7 @@ function ChairShape({ c, dim }: { c: Chair; dim: boolean }) {
   );
 }
 
-export default function Gallery({ seats }: { seats: Seat[] }) {
+export default function Gallery({ seats, still = false }: { seats: Seat[]; still?: boolean }) {
   const chairs = useMemo<Chair[]>(() => arrange(seats, R0, R1)
     .map((s) => ({ ...s, ...project(s.a, s.r), lit: s.trades7 > 0, gold: s.top_score !== null && s.top_score >= GOLD_AT }))
     .sort((p, q) => q.z - p.z), [seats]);
@@ -61,6 +61,7 @@ export default function Gallery({ seats }: { seats: Seat[] }) {
 
   // A soft ripple moves between this week's gold chairs, then the other lit ones if there are no gold ones.
   useEffect(() => {
+    if (still) { setRipple(null); return; }
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const hot = chairs.filter((c) => c.gold);
     const pool = hot.length ? hot : chairs.filter((c) => c.lit);
@@ -68,7 +69,7 @@ export default function Gallery({ seats }: { seats: Seat[] }) {
     let i = 0;
     const id = window.setInterval(() => { setRipple({ c: pool[i % pool.length], n: i }); i++; }, 2600);
     return () => window.clearInterval(id);
-  }, [chairs]);
+  }, [chairs, still]);
 
   const select = (c: Chair | null) => {
     setPick(c);
@@ -99,7 +100,7 @@ export default function Gallery({ seats }: { seats: Seat[] }) {
   return (
     <div className="v-gallery">
       <svg ref={svg} viewBox={vb.map((v) => v.toFixed(2)).join(" ")} className="v-gallery__svg" onClick={onClick} role="img"
-        aria-label={`${lit} of ${chairs.length} members disclosed trades this week. Tap a chair to see the member.`}>
+        aria-label={`${lit} of ${chairs.length} members disclosed trades this week. The same members are listed by name below.`}>
         <defs>
           <radialGradient id="vg-spot" cx="50%" cy="0%" r="85%">
             <stop offset="0" stopColor="#3a3324" stopOpacity="0.95" />

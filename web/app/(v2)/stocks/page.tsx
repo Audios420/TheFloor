@@ -1,46 +1,43 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
 import ClusterCard, { type Cluster } from "@/components/v2/ClusterCard";
-import { useData } from "@/components/v2/data";
-import { ErrorLine, Footer, Section, Skeleton } from "@/components/v2/ui";
+import { useData, usePageTitle, useSearch } from "@/components/v2/data";
+import SearchBox from "@/components/v2/SearchBox";
+import { Footer, LoadError, Section, Skeleton } from "@/components/v2/ui";
 import { day, pct } from "@/lib/format";
 
+interface Found { ticker: string; name: string | null; trades: number; last: string | null }
 interface Watch { ticker: string; name: string | null; buys_90: number; sells_90: number; price: number | null; chg_30: number | null; last_type: string | null; last_disclosed: string | null; last_member: string | null; in_cluster: boolean }
 
 export default function StocksPage() {
-  const [q, setQ] = useState("");
-  const [found, setFound] = useState<any[] | null>(null);
+  usePageTitle("Stocks");
+  const s = useSearch<{ results: Found[]; close: boolean }>((q) => "/api/stocks?q=" + q);
   const watch = useData<{ rows: Watch[] }>("/api/watchlist");
   const cl = useData<{ clusters: Cluster[] }>("/api/signals/clusters");
-  useEffect(() => {
-    if (!q.trim()) { setFound(null); return; }
-    const t = setTimeout(() => api<{ results: any[] }>("/api/stocks?q=" + encodeURIComponent(q.trim())).then((d) => setFound(d.results)).catch(() => setFound([])), 200);
-    return () => clearTimeout(t);
-  }, [q]);
   return (
     <>
       <header className="v-head">
         <p className="v-eyebrow">What Congress buys</p>
         <h1 className="v-title">Stocks</h1>
       </header>
-      <input className="v-search" type="search" placeholder="Search ticker or company" aria-label="Search ticker or company" value={q} onChange={(e) => setQ(e.target.value)} />
-      {found ? (
-        <div className="v-list" style={{ marginTop: 12 }}>
-          {found.length ? found.map((r) => (
+      <SearchBox s={s} label="Search ticker or company" count={s.found?.results.length} close={s.found?.close}
+        empty="No stock Congress has traded matches that." elsewhere="members" />
+      {s.active ? (
+        <div className="v-list v-list--wide" style={{ marginTop: 12 }}>
+          {!s.found && s.busy && <Skeleton n={3} h={60} />}
+          {s.found?.results.map((r) => (
             <Link key={r.ticker} href={`/s/${r.ticker}`} className="v-card v-li">
               <div className="v-li__main"><b><span className="v-tick">{r.ticker}</span> {r.name}</b><small>Last disclosed {day(r.last)}</small></div>
-              <div className="v-li__end"><b>{r.trades}</b>trades</div>
+              <div className="v-li__end"><b>{r.trades}</b>{r.trades === 1 ? "trade" : "trades"}</div>
             </Link>
-          )) : <p className="v-empty">No disclosed trades match.</p>}
+          ))}
         </div>
       ) : (
-        <>
+        <div className="v-two">
           <Section title="Your watchlist">
-            <ErrorLine text={watch.error} />
+            <LoadError of={[watch]} />
             <div className="v-list">
-              {!watch.data ? <Skeleton n={2} h={60} /> : watch.data.rows.length ? watch.data.rows.map((w) => (
+              {!watch.data ? !watch.error && <Skeleton n={2} h={60} /> : watch.data.rows.length ? watch.data.rows.map((w) => (
                 <Link key={w.ticker} href={`/s/${w.ticker}`} className="v-card v-li">
                   <div className="v-li__main">
                     <b><span className="v-tick">{w.ticker}</span> {w.name}</b>
@@ -52,13 +49,13 @@ export default function StocksPage() {
             </div>
           </Section>
           <Section title="Cluster buys">
-            <ErrorLine text={cl.error} />
+            <LoadError of={[cl]} />
             <div className="v-stack">
-              {!cl.data ? <Skeleton n={2} h={130} /> : cl.data.clusters.length ? cl.data.clusters.slice(0, 10).map((c) => <ClusterCard key={c.ticker} c={c} />)
+              {!cl.data ? !cl.error && <Skeleton n={2} h={130} /> : cl.data.clusters.length ? cl.data.clusters.slice(0, 10).map((c) => <ClusterCard key={c.ticker} c={c} />)
                 : <p className="v-empty">No stock has 3 or more members buying it right now.</p>}
             </div>
           </Section>
-        </>
+        </div>
       )}
       <Footer />
     </>

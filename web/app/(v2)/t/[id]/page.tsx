@@ -7,9 +7,9 @@ import LineChart, { type Dot } from "@/components/v2/LineChart";
 import { canCopy } from "@/lib/v2/copyCore";
 import ScoreRing from "@/components/v2/ScoreRing";
 import { REASON_LABEL, optionLabel, type V2Trade } from "@/components/v2/TradeCard";
-import { useData } from "@/components/v2/data";
+import { useData, usePageTitle } from "@/components/v2/data";
 import { FLAG_LABEL, flagText } from "@/components/v2/flags";
-import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
+import { Footer, LoadError, Skeleton } from "@/components/v2/ui";
 import { day, lagLabel, midSentence, pct, range } from "@/lib/format";
 import { saleMove } from "@/lib/v2/tradeCore";
 
@@ -49,8 +49,10 @@ function MoveRow({ label, m, empty, sale }: { label: string; m: Move | null; emp
 export default function TradePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { data: d, error } = useData<Detail>(`/api/v2/trades/${id}`);
+  const trade = useData<Detail>(`/api/v2/trades/${id}`);
+  const { data: d, error } = trade;
   const t = d?.trade;
+  usePageTitle(t ? `${t.full_name} ${PAST[t.type].toLowerCase()} ${t.ticker || t.company || t.asset}` : "Trade");
   const lag = t ? lagLabel(t.filing_lag_days) : null;
   const series = d?.chart.stock || [];
   const spy = d?.chart.spy || [];
@@ -71,8 +73,8 @@ export default function TradePage() {
       <div className="v-row" style={{ marginTop: 0 }}>
         <button type="button" className="v-back" onClick={() => (history.length > 1 ? router.back() : router.push("/trades"))}>‹ Back</button>
       </div>
-      <ErrorLine text={error} />
-      {!t || !d ? <div className="v-stack"><Skeleton n={3} h={120} /></div> : (
+      <LoadError page of={[trade]} links={[{ href: "/trades", label: "All trades" }]} />
+      {!t || !d ? !error && <div className="v-stack"><Skeleton n={3} h={120} /></div> : (
         <>
           <header className="v-head">
             <p className="v-eyebrow"><Link href={`/m/${t.slug}`}>{t.chamber === "Senate" ? "Sen." : "Rep."} {t.full_name}</Link> · <span className={`p-${t.party || "I"}`}>{t.party || "?"}-{t.state}</span></p>
@@ -84,8 +86,9 @@ export default function TradePage() {
             <div className="v-card v-tile"><b>{day(t.disclosure_date)}</b><small className={lag?.late ? "is-late" : undefined}>Disclosed · {lag?.text.replace("Filed after", "after").replace("Filed", "filed")}</small></div>
           </div>
 
+          <div className="v-cols">
           <div className="v-card v-panel">
-            <div className="v-panel__head"><h3>Floor Score</h3>{d.score.total !== null && <ScoreRing score={d.score.total} />}</div>
+            <div className="v-panel__head"><h2>Floor Score</h2>{d.score.total !== null && <ScoreRing score={d.score.total} />}</div>
             {d.score.none ? <p className="v-note" style={{ margin: 0 }}>{d.score.none}</p> : (
               <div className="v-score-parts">
                 {d.score.parts.map((p) => (
@@ -102,7 +105,7 @@ export default function TradePage() {
 
           {t.ticker && !t.option_kind && (
             <div className="v-card v-panel">
-              <div className="v-panel__head"><h3>The price around it</h3></div>
+              <div className="v-panel__head"><h2>The price around it</h2></div>
               <LineChart a={series.map((p) => p.close)} b={spyScaled} dots={dots} dates={series.map((p) => p.d)} unit="usd" bName="S&P 500" label={`${t.ticker} daily closes from before the trade to now, with the S&P 500 dashed`} />
               <div className="v-list" style={{ marginTop: 8 }}>
                 <MoveRow label="Before it became public" m={d.moves.before} sale={t.type === "sell"} empty="No price from the trade date (it may be older than the stored prices)." />
@@ -114,14 +117,14 @@ export default function TradePage() {
 
           {!!t.flags?.length && (
             <div className="v-card v-panel">
-              <div className="v-panel__head"><h3>Worth a look</h3></div>
+              <div className="v-panel__head"><h2>Worth a look</h2></div>
               {t.flags.map((f) => <p key={f.kind} className="v-flag"><b>{FLAG_LABEL[f.kind] || f.kind}</b> {flagText(f)}</p>)}
               <p className="v-note">Timing worth a look, not proof of inside knowledge. Flags don't change the score.</p>
             </div>
           )}
 
           <div className="v-card v-panel">
-            <div className="v-panel__head"><h3>The filing</h3></div>
+            <div className="v-panel__head"><h2>The filing</h2></div>
             <p className="v-note" style={{ margin: "0 0 10px" }}>
               Filed {day(d.filing.filed)} with the {d.filing.chamber === "Senate" ? "Senate" : "House Clerk"}{d.filing.trades > 1 ? `, with ${d.filing.trades} trades in it` : ""}.{t.source === "ocr" ? " Read from a scanned paper filing, so check the original." : ""}{t.amended_on ? ` This is an amended report: it corrected this trade, which an earlier report first disclosed on ${day(t.disclosure_date)}.` : ""}
               {t.owner ? ` Owner: ${t.owner}.` : ""}{t.description ? ` Note on the filing: ${t.description}` : ""}
@@ -135,11 +138,12 @@ export default function TradePage() {
 
           {canCopy(t) && (
             <div className="v-card v-panel">
-              <div className="v-panel__head"><h3>Paper trade</h3></div>
+              <div className="v-panel__head"><h2>Paper trade</h2></div>
               <p className="v-note" style={{ margin: "0 0 10px" }}>Try the same trade with pretend money. You confirm the shares and price first.</p>
               <Link className="v-btn v-btn--gold" href={`/s/${t.ticker}?paper=buy&from=${t.id}`}>Paper buy {t.ticker}</Link>
             </div>
           )}
+          </div>
         </>
       )}
       <Footer />

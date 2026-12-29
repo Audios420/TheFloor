@@ -6,8 +6,8 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { NewPortfolio } from "@/components/v2/Settings";
 import { since, usd, type PaperAcct } from "@/components/v2/PaperTrade";
-import { forget, useData } from "@/components/v2/data";
-import { ErrorLine, Footer, Section, Skeleton } from "@/components/v2/ui";
+import { forget, useAction, useData, usePageTitle } from "@/components/v2/data";
+import { ErrorLine, Footer, LoadError, Section, Skeleton } from "@/components/v2/ui";
 import { money, pct } from "@/lib/format";
 
 interface Portfolio { id: number; amount: number; start_date: string; active: boolean; slug: string; full_name: string; sim: { value: number; ret: number; member_ret: number; spy_ret: number | null; copied: number } | null }
@@ -44,10 +44,12 @@ function NewAccount({ onDone }: { onDone: () => void }) {
 export default function PaperPage() {
   const a = useData<{ accounts: PaperAcct[] }>("/api/paper");
   const p = useData<{ portfolios: Portfolio[] }>("/api/portfolios");
-  const pause = async (x: Portfolio) => { await api(`/api/portfolios/${x.id}`, { method: "PATCH", json: { active: !x.active } }); forget("/api/portfolios"); p.reload(); };
-  const drop = async (x: Portfolio) => {
+  usePageTitle("Paper trading");
+  const { error: actErr, run } = useAction();
+  const pause = (x: Portfolio) => run(async () => { await api(`/api/portfolios/${x.id}`, { method: "PATCH", json: { active: !x.active } }); forget("/api/portfolios"); p.reload(); });
+  const drop = (x: Portfolio) => {
     if (!window.confirm(`Delete the paper portfolio copying ${x.full_name}?`)) return;
-    await api(`/api/portfolios/${x.id}`, { method: "DELETE" }); forget("/api/portfolios"); p.reload();
+    run(async () => { await api(`/api/portfolios/${x.id}`, { method: "DELETE" }); forget("/api/portfolios"); p.reload(); });
   };
   return (
     <>
@@ -55,10 +57,12 @@ export default function PaperPage() {
         <p className="v-eyebrow">Pretend money · nothing goes to a broker</p>
         <h1 className="v-title">Paper trading</h1>
       </header>
-      <ErrorLine text={a.error || p.error} />
+      <ErrorLine error={actErr} />
+      <LoadError of={[a, p]} />
+      <div className="v-two">
       <Section title="Your accounts">
         <div className="v-list">
-          {!a.data ? <Skeleton n={1} h={70} /> : a.data.accounts.map((x) => (
+          {!a.data ? !a.error && <Skeleton n={1} h={70} /> : a.data.accounts.map((x) => (
             <Link key={x.id} href={`/paper/${x.id}`} className="v-card v-li">
               <div className="v-li__main"><b>{x.name}</b>
                 <small>{usd(x.cash)} cash · {x.positions} {x.positions === 1 ? "stock" : "stocks"} · since {since(x.started_at)}{x.spy_ret_pct !== null ? ` · S&P 500 ${pct(x.spy_ret_pct)}` : ""}</small></div>
@@ -71,15 +75,15 @@ export default function PaperPage() {
       </Section>
       <Section title="Copying a member">
         <div className="v-list">
-          {!p.data ? <Skeleton n={1} h={70} /> : p.data.portfolios.map((x) => (
+          {!p.data ? !p.error && <Skeleton n={1} h={70} /> : p.data.portfolios.map((x) => (
             <div key={x.id} className="v-card v-li v-li--stack">
               <Link href={`/m/${x.slug}`} className="v-li__row">
                 <div className="v-li__main"><b>Copying {x.full_name}</b><small>{money(x.amount)} from {x.start_date}{x.active ? "" : " · paused"}{x.sim ? ` · them ${pct(x.sim.member_ret)} · S&P ${pct(x.sim.spy_ret)}` : ""}</small></div>
                 <div className="v-li__end">{x.sim ? <><b className={x.sim.ret >= 0 ? "up" : "down"}>{pct(x.sim.ret)}</b>{money(x.sim.value)}</> : "–"}</div>
               </Link>
               <div className="v-li__acts">
-                <button type="button" className="v-btn" onClick={() => pause(x)}>{x.active ? "Pause" : "Resume"}</button>
-                <button type="button" className="v-btn" onClick={() => drop(x)}>Delete</button>
+                <button type="button" className="v-btn" onClick={() => pause(x)} aria-label={`${x.active ? "Pause" : "Resume"} copying ${x.full_name}`}>{x.active ? "Pause" : "Resume"}</button>
+                <button type="button" className="v-btn" onClick={() => drop(x)} aria-label={`Delete the portfolio copying ${x.full_name}`}>Delete</button>
               </div>
             </div>
           ))}
@@ -88,6 +92,7 @@ export default function PaperPage() {
         </div>
         <p className="v-note" style={{ margin: "10px 20px 0" }}>These follow every trade the member discloses, entering each on its disclosure date. Pausing stops copying new trades and keeps what the portfolio already holds.</p>
       </Section>
+      </div>
       <Footer note="Your accounts fill at the latest price when the market is open, or the last close when it's closed. The S&P 500 figure is SPY's price change since the account started." />
     </>
   );

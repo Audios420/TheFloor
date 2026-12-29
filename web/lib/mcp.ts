@@ -1,5 +1,6 @@
 // Read-only MCP tools over the site's database. Every estimate is labeled as such.
 import { analytics, one, ownerId, q } from "./db";
+import { feedSearchSql, findMember, searchMembers } from "./search";
 import { CHG_SQL, TRADE_COLS } from "./sql";
 import { ANALYSIS_GUIDE, clusterBuys, memberAnalysisData } from "./analysis";
 import { SITE_NAME } from "./site";
@@ -19,16 +20,6 @@ interface Tool {
 
 const NOTE = "Estimates from disclosed ranges. Trades with source \"ocr\" were read by OCR from scanned paper filings and may contain reading errors. Data from public STOCK Act disclosures. Not investment advice.";
 const clamp = (n: unknown, lo: number, hi: number, d: number) => Math.min(hi, Math.max(lo, Number.isFinite(Number(n)) ? Number(n) : d));
-
-async function findMember(name: string) {
-  const s = String(name || "").trim().toLowerCase();
-  if (!s) throw new Error("member is required");
-  return one(`
-    SELECT m.id, m.slug, m.full_name, m.party, m.state, m.district, m.chamber, m.in_office
-    FROM members m WHERE m.slug = $1 OR lower(m.full_name) LIKE $2
-    ORDER BY (m.slug = $1) DESC, (SELECT count(*) FROM trades t WHERE t.member_id = m.id) DESC LIMIT 1`,
-    [s, "%" + s + "%"]);
-}
 
 export const TOOLS: Tool[] = [
   {
@@ -51,8 +42,7 @@ export const TOOLS: Tool[] = [
       if (f === "house") where.push("m.chamber = 'House'");
       if (f === "big") where.push("t.amount_low > 50000");
       if (a.query) {
-        params.push(String(a.query).toUpperCase(), "%" + String(a.query).toLowerCase() + "%");
-        where.push(`(t.ticker = $1 OR lower(m.full_name) LIKE $2 OR lower(coalesce(s.name, t.asset)) LIKE $2)`);
+        where.push(await feedSearchSql(String(a.query).slice(0, 60), params));
       }
       params.push(clamp(a.limit, 1, 100, 20));
       const rows = await q(`SELECT ${TRADE_COLS}, ${CHG_SQL} FROM trades t JOIN members m ON m.id = t.member_id
@@ -68,11 +58,11 @@ export const TOOLS: Tool[] = [
     name: "search_members",
     description: "Find members of Congress by name. Returns slug, party, state, chamber and trade count.",
     inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
-    run: async (a) => ({
-      members: await q(`SELECT m.slug, m.full_name, m.party, m.state, m.chamber, m.in_office,
-          (SELECT count(*)::int FROM trades t WHERE t.member_id = m.id) AS trades
-        FROM members m WHERE lower(m.full_name) LIKE $1 ORDER BY trades DESC LIMIT 15`, ["%" + String(a.query || "").toLowerCase() + "%"]),
-    }),
+    run: async (a) => {
+      const { members, close } = await searchMembers(String(a.query || "").slice(0, 60), 15);
+      return { members: members.map(({ slug, full_name, party, state, chamber, in_office, trades }) => ({ slug, full_name, party, state, chamber, in_office, trades })),
+        ...(close ? { data_note: "No name matches as typed; these are close spellings." } : {}) };
+    },
   },
   {
     name: "member_profile",

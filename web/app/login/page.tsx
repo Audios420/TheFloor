@@ -24,12 +24,14 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   const to = safeNext(typeof next === "string" ? next : null);
   return (
     <main className="v-main v-login">
+      <div className="v-login__in">
       <header className="v-head">
         <p className="v-login__name">{SITE_NAME}</p>
         <h1 className="v-title">See what Congress is <em>trading</em></h1>
         <p className="v-login__lead">Every stock trade members disclose, scored and measured from the day it became public.</p>
       </header>
       <LoginForm next={to} />
+      </div>
       <section className="v-section" aria-labelledby="inside">
         <header className="v-section__head"><h2 id="inside">What&apos;s inside</h2><span className="v-chip v-chip--plain">Example</span></header>
         <div className="v-hero" aria-hidden="true">

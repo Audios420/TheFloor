@@ -1,6 +1,8 @@
 /* TheFloor v2: "The Chamber after dark". Everything is scoped under .v2. */
 .v2 {
   --bg: #070A12; --card: #10141F; --card2: #151A28; --line: rgba(255, 255, 255, 0.07);
+  /* The edge of a box you type in or a switch: 3 to 1 against the page, so it can be found by eye. */
+  --edge: rgba(255, 255, 255, 0.36);
   --text: #EDEAE2; --sec: #8D93A3; --gold: #D4A64A; --gold-soft: rgba(212, 166, 74, 0.14);
   /* Red and green (--up, --down) are for price moves only, plus red for real errors. Parties, buys and sells have their own. */
   --up: #3DDC97; --down: #FF5A5F; --dem: #5B8CFF; --rep: #D65DB1; --ind: #A0A4AE; --buy: #EDEAE2; --sell: #8D93A3;
@@ -35,7 +37,8 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-section { margin-top: 30px; }
 .v-section__head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 20px 12px; }
 .v-section__head h2 { font: 400 28px/1.1 var(--serif); margin: 0; }
-.v-section__head a { color: var(--gold); font-weight: 500; font-size: 13px; }
+.v-section__head a { position: relative; color: var(--gold); font-weight: 500; font-size: 13px; }
+.v-section__head a::after { content: ""; position: absolute; inset: -14px -8px; }
 .v-skel { border-radius: var(--r); background: linear-gradient(90deg, var(--card), var(--card2), var(--card)); background-size: 200% 100%; animation: v-shimmer 1.4s infinite, v-fade 0.25s ease-out 0.12s backwards; }
 @keyframes v-shimmer { to { background-position: -200% 0; } }
 
@@ -74,6 +77,7 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-gallery__pick b { font: 400 20px/1.1 var(--serif); }
 .v-gallery__pick span, .v-gallery__pick small { font-size: 12px; } .v-gallery__pick small { color: var(--sec); }
 .v-gallery__close { position: absolute; top: 4px; right: 8px; background: none; border: 0; color: var(--sec); font-size: 18px; line-height: 1; cursor: pointer; }
+.v-gallery__close::after { content: ""; position: absolute; inset: -14px; }
 @keyframes v-rise { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 .v-legend { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--sec); margin-top: 12px; }
 .v-legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
@@ -82,7 +86,10 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-stats small { font-size: 11px; color: var(--sec); }
 
 /* ticker tape */
-.v-tape { margin-top: 22px; overflow: hidden; border-block: 1px solid rgba(212, 166, 74, 0.14); background: #0C111D; white-space: nowrap;
+.v-tape { position: relative; margin-top: 22px; display: flex; align-items: center; border-block: 1px solid rgba(212, 166, 74, 0.14); background: #0C111D; white-space: nowrap; }
+.v-tape__stop { flex: none; width: 44px; height: 44px; margin: -3px 0; display: grid; place-items: center; background: none; border: 0; color: var(--sec); }
+.v-tape__stop:hover { color: var(--gold); }
+.v-tape__view { flex: 1; min-width: 0; overflow: hidden;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
 .v-tape:hover .v-tape__track, .v-tape:focus-within .v-tape__track { animation-play-state: paused; }
 .v-tape__track { display: inline-flex; gap: 28px; padding: 11px 0; animation: v-tape 38s linear infinite; font: 500 12px/1 var(--mono); }
@@ -110,7 +117,7 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-trade { padding: 16px; display: grid; gap: 12px; }
 .v-trade__main { display: flex; gap: 14px; align-items: center; }
 .v-trade__who { display: grid; gap: 3px; min-width: 0; flex: 1; }
-.v-trade__name { font-weight: 600; font-size: 15px; }
+.v-trade__name { padding: 2px 0; font-weight: 600; font-size: 15px; }
 .v-trade__party { font-size: 12px; }
 .v-trade__action { font-size: 13px; font-weight: 500; }
 .v-trade__co { font-size: 12px; color: var(--sec); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -134,30 +141,33 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-big { font: 400 28px/1 var(--serif); }
 
 /* controls */
-.v-search { display: block; width: calc(100% - 32px); margin: 0 16px; min-height: 46px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line);
+.v-search { display: block; width: calc(100% - 32px); margin: 0 16px; min-height: 46px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--edge);
   background: var(--card); color: var(--text); font: inherit; }
 .v-search::placeholder { color: var(--sec); }
 .v-row { display: flex; gap: 10px; align-items: center; padding: 0 16px; margin: 12px 0; flex-wrap: wrap; }
-.v-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border-radius: 100px; border: 1px solid var(--line);
+.v-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 100px; border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.05); font-weight: 600; font-size: 13px; }
-.v-btn--gold { background: var(--gold); color: #1A1406; border-color: var(--gold); }
+/* Two classes, so these beat the plain "button" reset above: a button and a link that looks like one match. */
+.v2 .v-btn { font-weight: 600; font-size: 13px; }
+.v2 .v-btn--gold { background: var(--gold); color: #1A1406; border-color: var(--gold); }
 .v-btn[disabled] { opacity: 0.5; }
 .v-seg { position: relative; display: inline-flex; padding: 3px; gap: 2px; border-radius: 100px; background: rgba(255, 255, 255, 0.06); }
-.v-seg button { position: relative; z-index: 1; border: 0; background: none; padding: 7px 13px; border-radius: 100px; font-size: 12px; font-weight: 600; color: var(--sec); min-height: 32px;
+.v-seg button { position: relative; z-index: 1; border: 0; background: none; padding: 7px 13px; border-radius: 100px; font-size: 12px; font-weight: 600; color: var(--sec); min-height: 38px;
   transition: color 0.2s, transform 0.15s; -webkit-tap-highlight-color: transparent; }
 .v-seg button.is-on { background: var(--gold); color: #1A1406; }
 .v-seg.has-pill button.is-on { background: none; }
 .v-seg__pill { position: absolute; left: 0; top: 3px; bottom: 3px; border-radius: 100px; background: var(--gold); box-shadow: 0 2px 10px rgba(212, 166, 74, 0.3);
   transition: transform 0.32s cubic-bezier(.2,.9,.2,1), width 0.32s cubic-bezier(.2,.9,.2,1); }
-.v-sheet { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.55); display: flex; align-items: flex-end; justify-content: center; animation: v-fade 0.2s ease-out; }
+/* A real <dialog> (ui.tsx Sheet) that fills the screen; clicking outside the panel closes it. */
+.v-sheet { position: fixed; inset: 0; z-index: 30; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: inherit; background: rgba(0, 0, 0, 0.55); display: flex; align-items: flex-end; justify-content: center; animation: v-fade 0.2s ease-out; }
 .v-sheet__panel { width: 100%; max-width: 600px; background: #0E1220; border-top: 1px solid rgba(212, 166, 74, 0.2); border-radius: 26px 26px 0 0;
   padding: 18px 20px calc(env(safe-area-inset-bottom, 0px) + 20px); display: grid; gap: 14px; max-height: 80dvh; overflow: auto;
   animation: v-sheet-up 0.32s cubic-bezier(.2,.9,.2,1); }
 @keyframes v-sheet-up { from { transform: translateY(60px); opacity: 0.4; } }
-.v-sheet__panel h3 { font: 400 24px var(--serif); margin: 0; }
+.v-sheet__panel h2 { font: 400 24px var(--serif); margin: 0; }
 .v-sheet__panel p { margin: 0; font-size: 12px; color: var(--sec); }
 .v-opts { display: flex; flex-wrap: wrap; gap: 8px; }
-.v-opt { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); border-radius: 100px; padding: 8px 14px; font-size: 13px; min-height: 40px; }
+.v-opt { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); border-radius: 100px; padding: 8px 14px; font-size: 13px; min-height: 44px; }
 .v-opt.is-on { border-color: var(--gold); color: var(--gold); background: var(--gold-soft); }
 
 /* lists */
@@ -174,7 +184,12 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 /* The stock's move after a sale, in words and in no price colour: a rise is a gain the seller missed. */
 .v-sale { max-width: 100px; } .v-sale b { font-size: 19px; white-space: nowrap; }
 .v-rank { width: 22px; font: 400 18px var(--serif); color: var(--sec); text-align: center; flex: none; }
-.v-li.is-grey { opacity: 0.5; }
+/* Greyed by colour, not by fading the whole row, so the words stay readable. */
+.v-li.is-grey { background: transparent; }
+.v-li.is-grey .v-li__main b, .v-li.is-grey .v-li__end b { color: var(--sec); }
+.v-li.is-grey .v-grade { color: var(--sec); border-color: var(--line); }
+.v-li[data-read] { background: transparent; }
+.v-li[data-read] .v-li__main b { color: var(--sec); font-weight: 500; }
 .v-grade { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(212, 166, 74, 0.45); color: var(--gold); font: 400 22px var(--serif); }
 .v-grade--n { font-size: 15px; }
 .v-gap { margin: 0 16px 12px; padding: 12px 14px; font-size: 13px; color: var(--sec); }
@@ -186,11 +201,11 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-profile p { margin: 2px 0; font-size: 13px; }
 .v-gradecard { margin: 20px 16px 0; padding: 18px; display: flex; gap: 18px; align-items: center; border-radius: 24px; border: 1px solid rgba(212, 166, 74, 0.3);
   background: linear-gradient(135deg, #1A1A14, var(--card)); }
-.v-gradecard h3 { font: 400 22px/1.12 var(--serif); margin: 4px 0; }
+.v-gradecard h2 { font: 400 22px/1.12 var(--serif); margin: 4px 0; }
 .v-gradecard p { margin: 0; font-size: 12px; color: var(--sec); }
 .v-panel { margin: 14px 16px 0; padding: 18px; }
 .v-panel__head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
-.v-panel__head h3 { font: 400 24px/1.1 var(--serif); margin: 0; }
+.v-panel__head :is(h2, h3) { font: 400 24px/1.1 var(--serif); margin: 0; }
 .v-chart { display: block; width: 100%; height: auto; }
 .v-chart__grid { stroke: rgba(255, 255, 255, 0.05); }
 .v-chart__a { fill: none; stroke: var(--gold); stroke-width: 2.4; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: v-draw 1.2s ease-out forwards; vector-effect: non-scaling-stroke; }
@@ -231,7 +246,7 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-tabbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; z-index: 20; width: 100%; max-width: 600px; display: flex; justify-content: space-around;
   padding: 8px 8px calc(env(safe-area-inset-bottom, 0px) + 10px); background: rgba(11, 15, 25, 0.82);
   -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); border-top: 1px solid rgba(255, 255, 255, 0.08); }
-.v-tabbar a { display: grid; justify-items: center; gap: 3px; min-width: 56px; min-height: 48px; padding-top: 4px; color: var(--sec); font-size: 10px; font-weight: 500;
+.v-tabbar a { display: grid; justify-items: center; gap: 3px; min-width: 56px; min-height: 48px; padding-top: 4px; color: var(--sec); font-size: 11px; font-weight: 500;
   transition: color 0.25s; -webkit-tap-highlight-color: transparent; }
 .v-tabbar svg { width: 24px; height: 24px; transition: transform 0.15s; }
 .v-tabbar a.is-on { color: var(--gold); }
@@ -249,17 +264,18 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-health { margin: 0 16px 16px; padding: 12px 14px; border-radius: 16px; background: rgba(255, 90, 95, 0.08); border: 1px solid rgba(255, 90, 95, 0.3); font-size: 13px; }
 .v-health b { color: var(--down); }
 
+/* The stop button on Today's tape: the tape and the chairs hold still. */
+.v-tape.is-still .v-tape__track { animation-play-state: paused; }
+.is-still .v-chair, .is-still .v-chair.is-on { animation: none; opacity: 1; }
+
 @media (prefers-reduced-motion: reduce) {
   .v2 *, .v2 *::before, .v2 *::after { animation: none !important; transition: none !important; }
   .v-seat.is-lit, .v-seat.is-gold, .v-chair.is-on { opacity: 1; }
   .v-chart__a { stroke-dashoffset: 0; }
   .v-new::after, .v-chamber__ping { opacity: 0; }
 }
-@media (min-width: 900px) {
-  .v-title { font-size: 56px; }
-}
 /* On/off switch for alert rules. */
-.v2 .v-switch { flex: none; width: 46px; height: 28px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.08); position: relative; padding: 0; cursor: pointer; }
+.v2 .v-switch { flex: none; width: 46px; height: 28px; border-radius: 14px; border: 1px solid var(--edge); background: rgba(255, 255, 255, 0.08); position: relative; padding: 0; cursor: pointer; }
 .v2 .v-switch i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 10px; background: var(--sec); transition: transform 0.2s, background 0.2s; }
 .v2 .v-switch.is-on { background: var(--gold-soft); border-color: rgba(212, 166, 74, 0.6); }
 .v2 .v-switch.is-on i { transform: translateX(18px); background: var(--gold); }
@@ -275,7 +291,7 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v2 .v-qbars { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; height: 110px; align-items: end; }
 .v2 .v-qbars > div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
 .v2 .v-qbars i { display: block; width: 100%; max-width: 28px; background: var(--gold); border-radius: 4px 4px 0 0; opacity: 0.85; }
-.v2 .v-qbars small { font-size: 10px; color: var(--sec); white-space: nowrap; }
+.v2 .v-qbars small { font-size: 11px; color: var(--sec); white-space: nowrap; }
 
 /* candles (stock page) */
 .v-candles__up { color: var(--up); fill: var(--up); stroke: var(--up); }
@@ -314,7 +330,7 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-call__main { display: grid; gap: 2px; min-width: 0; }
 .v-call__main b { font-weight: 500; font-size: 14px; }
 .v-call__main small { font-size: 12.5px; }
-.v-call__main a { color: var(--gold); }
+.v-call__main a { color: var(--gold); text-decoration: underline; }
 .v-call__link { flex: none; display: grid; justify-items: end; gap: 1px; padding: 8px 12px; min-height: 44px; border: 1px solid var(--line); border-radius: 14px; color: var(--gold); font-size: 13px; text-decoration: none; }
 .v-call__link span { color: var(--sec); font-size: 11px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v-call__sub { margin: 12px 0 0; color: var(--sec); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
@@ -322,7 +338,7 @@ html:has(.v2), html:has(.v2) body { height: auto; overflow: visible; overscroll-
 .v-form { display: grid; gap: 12px; padding: 16px; }
 .v-form h3 { margin: 0; font: 500 16px var(--sans); }
 .v-field { display: grid; gap: 6px; font-size: 13px; color: var(--sec); }
-.v-input { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); color: var(--text); font: inherit; font-size: 15px; width: 100%; }
+.v-input { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--edge); background: rgba(255, 255, 255, 0.04); color: var(--text); font: inherit; font-size: 16px; width: 100%; }
 .v-input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
 .v-form__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; border-top: 1px solid var(--line); }
 .v-form__row:first-child { border-top: 0; }
@@ -344,6 +360,30 @@ a.v-li__main { color: inherit; text-decoration: none; }
 .v-tiles--3 { grid-template-columns: 1fr 1fr 1fr; }
 .v-tiles--3 .v-tile { padding: 12px; }
 .v-tiles--3 .v-tile b { font-size: 22px; }
+
+/* Help when something fails (ui.tsx LoadError, app/not-found.tsx, app/(v2)/error.tsx). */
+.v-fail { margin: 0 16px 16px; padding: 18px; display: grid; gap: 6px; }
+.v-fail :is(b, h1) { margin: 0; font: 400 22px/1.15 var(--serif); }
+.v-fail p { margin: 0; color: var(--sec); font-size: 14px; }
+.v-fail__acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.v-fail--old { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px; }
+:is(.v-list, .v-stack, .v-panel) > .v-fail { margin-inline: 0; }
+.v-panel > .v-fail { background: none; border: 0; padding: 0; }
+
+/* Skip link: off screen until a keyboard reaches it. */
+.v2 .v-skip { position: fixed; left: 12px; top: -80px; z-index: 40; padding: 12px 18px; border-radius: 100px; background: var(--gold); color: #1A1406; font-weight: 600; }
+.v2 .v-skip:focus { top: calc(env(safe-area-inset-top, 0px) + 12px); }
+.v-main:focus { outline: none; }
+
+/* The members who traded, by name, under the chamber. */
+.v-who { margin: 14px 20px 0; font-size: 13px; }
+.v-who summary { min-height: 44px; display: flex; align-items: center; justify-content: center; color: var(--gold); font-weight: 500; cursor: pointer; list-style: none; }
+.v-who summary::-webkit-details-marker { display: none; }
+.v-who summary::after { content: "›"; margin-left: 6px; transform: rotate(90deg); }
+.v-who[open] summary::after { transform: rotate(-90deg); }
+.v-who ul { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+.v-who a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-top: 1px solid var(--line); }
+.v-who a > small { color: var(--sec); white-space: nowrap; }
 
 /* Trade pages (app/(v2)/t, app/(v2)/f): a trade card opens its own page; its inner links stay on top. */
 .v-trade { position: relative; }
@@ -432,3 +472,55 @@ a.v-li__main { color: inherit; text-decoration: none; }
 .v-chamber__ping { fill: none; stroke: var(--gold); stroke-width: 1.2; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center;
   animation: v-ripple 1.8s ease-out 0.5s 3 backwards; }
 .v-chamber__ping--tap { stroke: #fff; animation: v-ripple 0.7s ease-out; }
+
+/* ---------- Computers (1024px and up) ----------
+   The tab bar becomes a list down the left side and the pages use the width. Phones and tablets held upright keep the
+   single column. The order on the page never changes, only what sits beside what, so reading and tabbing follow it. */
+.v-broad, .v-tabbar__name { display: none; }
+@media (min-width: 1024px) {
+  .v-broad { display: block; } .v-narrow { display: none !important; }
+  .v2:has(.v-tabbar) { padding-left: 208px; }
+  .v-main { max-width: 1160px; padding-inline: 20px; padding-bottom: 60px; }
+  .v-title { font-size: 56px; }
+
+  .v-tabbar { left: 0; top: 0; bottom: 0; transform: none; width: 208px; flex-direction: column; justify-content: flex-start; gap: 4px; padding: 88px 12px 20px;
+    border-top: 0; border-right: 1px solid rgba(255, 255, 255, 0.08); }
+  .v-tabbar__name { display: block; position: absolute; left: 24px; top: 30px; font: 400 24px/1 var(--serif); color: var(--gold); }
+  .v-tabbar a { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 14px; border-radius: 14px; font-size: 14px; }
+  .v-tabbar a:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+  .v-tabbar a.is-on { color: var(--gold); background: var(--gold-soft); }
+  .v-tabbar__ind { top: 88px; left: 0; width: 3px; height: 48px; transform: translateY(calc(var(--tab, 0) * 52px)); }
+  .v-tabbar__ind::before { width: 3px; height: 24px; margin: 12px 0; border-radius: 0 2px 2px 0; }
+
+  /* Two halves, each in its own order; panels that flow into two columns; and long lists two abreast. */
+  .v-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .v-two > :first-child { margin-right: -8px; } .v-two > :last-child { margin-left: -8px; }
+  .v-two > div > :is(.v-panel, .v-gradecard, .v-tiles):first-child { margin-top: 0; }
+  .v-profile + .v-two { margin-top: 20px; }
+  .v-cols { columns: 2; column-gap: 0; padding: 0 8px; }
+  .v-cols > * { break-inside: avoid; }
+  .v-cols > .v-panel { margin-inline: 8px; } .v-cols > .v-tiles { padding-inline: 8px; }
+  /* A margin at the top of a column is dropped by the browser in one column and not the other; padding isn't. */
+  .v-cols > .v-panel, .v-cols > .v-tiles { margin-top: 0; margin-bottom: 14px; }
+  .v-cols { margin-top: 14px; }
+  .v-list--wide, .v-stack--wide { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .v-list--wide > :is(.v-empty, .v-fail, .sr-only) { grid-column: 1 / -1; }
+
+  /* Today: the chamber with its numbers beside it. */
+  .v-hero--gallery { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: center; padding: 14px 10px; }
+  .v-hero__side { padding: 0 12px; }
+  .v-hero__side .v-stats { margin-top: 0; }
+
+  /* Trades: the filters stay open beside the list. */
+  .v-side { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 0; align-items: start; }
+  .v-filters { position: sticky; top: 20px; margin-left: 16px; padding: 18px; max-height: calc(100dvh - 40px); overflow: auto; }
+  .v-filters h2 { font: 400 22px var(--serif); margin: 0 0 10px; }
+  .v-filters .v-opts + h2 { margin-top: 20px; }
+  .v-filters .v-opt { min-height: 36px; padding: 6px 12px; }
+  .v-filters p { margin: 14px 0 0; font-size: 12px; color: var(--sec); }
+
+  /* A panel opens in the middle instead of rising from the bottom edge. */
+  .v-sheet { align-items: center; }
+  .v-sheet__panel { max-width: 520px; border: 1px solid rgba(212, 166, 74, 0.2); border-radius: 26px; padding-bottom: 20px; }
+}
+@media (min-width: 1440px) { .v-side .v-stack { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .v-side .v-stack > :is(.v-empty, .v-fail) { grid-column: 1 / -1; } }

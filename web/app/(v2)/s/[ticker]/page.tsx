@@ -6,10 +6,10 @@ import { api } from "@/lib/api";
 import CandleChart, { type Candle, type CandleDot } from "@/components/v2/CandleChart";
 import PaperTrade from "@/components/v2/PaperTrade";
 import { optionLabel, shortDated } from "@/components/v2/TradeCard";
-import { forget, useData } from "@/components/v2/data";
+import { forget, useAction, useData, usePageTitle } from "@/components/v2/data";
 import { ExtLine, PriceFigure, PriceTag, useRefreshWhile } from "@/components/v2/live";
 import { priceRefreshMs } from "@/lib/v2/pulseCore";
-import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
+import { ErrorLine, Footer, LoadError, Skeleton } from "@/components/v2/ui";
 import { day, midSentence, pct, shortRange, shortMoney } from "@/lib/format";
 import { safeLink, type CallItem, type Calls } from "@/lib/callsPlan";
 import { bankFinanceNote, financeDashNote, offCalendarEnd } from "@/lib/v2/gapsCore";
@@ -36,7 +36,7 @@ function QuarterBars({ title, rows, note }: { title: string; rows: { label: stri
   const max = Math.max(1, ...rows.map((r) => r.amount));
   return (
     <div className="v-card v-panel">
-      <div className="v-panel__head"><h3>{title}</h3><span className="v-muted">{shortMoney(rows[rows.length - 1].amount)} last quarter</span></div>
+      <div className="v-panel__head"><h2>{title}</h2><span className="v-muted">{shortMoney(rows[rows.length - 1].amount)} last quarter</span></div>
       <div className="v-qbars" role="img" aria-label={`${title} by quarter: ${rows.map((r) => `${r.label} ${shortMoney(r.amount)}`).join(", ")}`}>
         {rows.map((r) => (
           <div key={r.label}><i style={{ height: `${Math.max(3, (r.amount / max) * 100)}%` }} /><small>{r.label}</small></div>
@@ -79,7 +79,7 @@ function LivePrice({ v }: { v: Live }) {
   return (
     <div className="v-live">
       <div className="v-panel__head" style={{ marginBottom: 2 }}>
-        <h3><PriceFigure value={v.price} /></h3>
+        <h2><PriceFigure value={v.price} /></h2>
         {chg !== null && <span className={chg >= 0 ? "up" : "down"}>{pct(chg)} on the day</span>}
       </div>
       <PriceTag v={v} fmt={etTime} />
@@ -109,9 +109,9 @@ function Financials({ rows, bank, stale }: { rows: Fin[]; bank?: boolean; stale?
   const offCalendar = last.some((r) => offCalendarEnd(r.period, r.period_end));
   return (
     <div className="v-card v-panel">
-      <div className="v-panel__head"><h3>Company finances</h3><span className="v-muted">By quarter</span></div>
+      <div className="v-panel__head"><h2>Company finances</h2><span className="v-muted">By quarter</span></div>
       <div className="v-fin" role="table" aria-label="Company finances by quarter">
-        <div className="v-fin__row v-fin__head" role="row"><span role="columnheader" />{last.map((r) => {
+        <div className="v-fin__row v-fin__head" role="row"><span role="columnheader"><span className="sr-only">Figure</span></span>{last.map((r) => {
           const end = offCalendarEnd(r.period, r.period_end);
           return <span key={r.period} role="columnheader">{r.period.slice(-2)} {r.period.slice(4, 6)}{end && <><br /><small>to {end}</small></>}</span>;
         })}</div>
@@ -160,7 +160,7 @@ function CallRow({ c, past }: { c: CallItem; past?: boolean }) {
 function EmptyPanel({ title, why }: { title: string; why: string }) {
   return (
     <div className="v-card v-panel">
-      <div className="v-panel__head"><h3>{title}</h3></div>
+      <div className="v-panel__head"><h2>{title}</h2></div>
       <p className="v-note" style={{ marginTop: 0 }}>{why}</p>
     </div>
   );
@@ -171,7 +171,7 @@ function CallsPanel({ calls }: { calls: Calls }) {
   if (!calls.upcoming.length && !calls.past.length) return null;
   return (
     <div className="v-card v-panel">
-      <div className="v-panel__head"><h3>Shareholder calls</h3>{calls.upcoming.length > 0 && <span className="v-muted">Next {day(calls.upcoming[0].date)}</span>}</div>
+      <div className="v-panel__head"><h2>Shareholder calls</h2>{calls.upcoming.length > 0 && <span className="v-muted">Next {day(calls.upcoming[0].date)}</span>}</div>
       {calls.upcoming.map((c) => <CallRow key={c.kind + c.date} c={c} />)}
       {calls.past.length > 0 && <p className="v-call__sub">Recent</p>}
       {calls.past.map((c) => <CallRow key={c.kind + c.date} c={c} past />)}
@@ -183,7 +183,9 @@ function CallsPanel({ calls }: { calls: Calls }) {
 export default function StockPage() {
   const { ticker } = useParams<{ ticker: string }>();
   const router = useRouter();
-  const { data: s, error, reload } = useData<Stock>(`/api/stocks/${ticker}`);
+  const stock = useData<Stock>(`/api/stocks/${ticker}`);
+  const { data: s, error, reload } = stock;
+  usePageTitle(s ? `${s.ticker} · ${s.name}` : decodeURIComponent(ticker).toUpperCase());
   const [range, setRange] = useState<number>(92);
   const intraday = range === 1 || range === 7;
   // Today's candles also carry the current price, so they load with the page; the week loads when it's picked.
@@ -193,12 +195,10 @@ export default function StockPage() {
   // nothing when it's closed. Every price still comes through the server route and its cache.
   useRefreshWhile(reloadToday, today ? priceRefreshMs(today.session, "1D") : null);
   useRefreshWhile(reloadWeek, range === 7 && week ? priceRefreshMs(week.session, "1W") : null);
-  const [busy, setBusy] = useState(false);
-  const watch = async () => {
-    if (!s) return;
-    setBusy(true);
-    try { await api("/api/watches", { json: s.watching ? { ticker: s.ticker, remove: true } : { ticker: s.ticker } }); forget("/api/watchlist"); reload(); } finally { setBusy(false); }
-  };
+  const { busy, error: actErr, run } = useAction();
+  const watch = () => s && run(async () => {
+    await api("/api/watches", { json: s.watching ? { ticker: s.ticker, remove: true } : { ticker: s.ticker } }); forget("/api/watchlist"); await reload();
+  });
   const cutoff = new Date(Date.now() - range * 864e5).toISOString().slice(0, 10);
   const liveData = range === 1 ? today : range === 7 ? week : undefined;
   const liveErr = range === 1 ? todayErr : weekErr;
@@ -236,18 +236,21 @@ export default function StockPage() {
         <button type="button" className="v-back" onClick={() => (history.length > 1 ? router.back() : router.push("/stocks"))}>‹ Back</button>
         {s && <button type="button" className={`v-btn${s.watching ? "" : " v-btn--gold"}`} onClick={watch} disabled={busy}>{s.watching ? "Watching" : "Watch"}</button>}
       </div>
-      <ErrorLine text={error} />
-      {!s ? <div className="v-stack"><Skeleton n={2} h={160} /></div> : (
+      <ErrorLine error={actErr} />
+      <LoadError page of={[stock]} links={[{ href: "/stocks", label: "Find a stock" }]} />
+      {!s ? !error && <div className="v-stack"><Skeleton n={2} h={160} /></div> : (
         <>
           <header className="v-head">
             <p className="v-eyebrow">{s.sector}{s.industry ? " · " + s.industry : ""}</p>
             <h1 className="v-title" style={{ fontFamily: "var(--mono)", fontSize: 40 }}>{s.ticker}</h1>
             <p className="v-muted" style={{ margin: "4px 0 0" }}>{s.name}</p>
           </header>
+          <div className="v-two">
+          <div>
           <div className="v-card v-panel" style={{ marginTop: 0 }}>
             {today && today.price !== null ? <LivePrice v={today} /> : (
               <div className="v-panel__head">
-                <h3>{s.prices.length ? `$${Number(s.prices[s.prices.length - 1].close).toFixed(2)}` : "No price"}</h3>
+                <h2>{s.prices.length ? `$${Number(s.prices[s.prices.length - 1].close).toFixed(2)}` : "No price"}</h2>
                 {s.prices.length > 0 && <span className="v-muted">Close {day(s.prices[s.prices.length - 1].d)}</span>}
               </div>
             )}
@@ -255,7 +258,7 @@ export default function StockPage() {
               {RANGES.map(([l, d]) => <button key={l} type="button" className={`v-opt${range === d ? " is-on" : ""}`} aria-pressed={range === d} onClick={() => setRange(d)}>{l}</button>)}
             </div>
             {!intraday && chg !== null && <p className={`v-live__chg ${chg >= 0 ? "up" : "down"}`}>{pct(chg)} in {rangeLabel}</p>}
-            {intraday && !liveData && (liveErr ? <p className="v-muted v-chart__empty">Recent prices aren't available right now.</p> : <Skeleton n={1} h={190} />)}
+            {intraday && !liveData && (liveErr ? <p className="v-muted v-chart__empty">Recent prices aren't available right now. The 3M, 6M and 1Y charts still work.</p> : <Skeleton n={1} h={190} />)}
             {(!intraday || liveData) && <CandleChart rows={prices} dots={dots} earnings={earnings}
               label={`${s.ticker} ${range === 1 ? "5-minute candles for the latest trading day" : range === 7 ? "30-minute candles for the last five trading days" : `daily candles over ${rangeLabel}`} with volume, earnings dates and Congress trades`} />}
             <div className="v-keys">
@@ -265,8 +268,13 @@ export default function StockPage() {
             </div>
             <p className="v-note">{range === 1 ? "5-minute candles for the latest trading day, 9:30 AM to 4 PM New York time." : range === 7 ? "30-minute candles for the last five trading days, regular hours only." : "Daily candles from the day's open, high, low and close."}{prices.some((p) => p.volume) ? " Volume is below." : ""}{intraday && liveData?.volume_note ? " " + liveData.volume_note : ""} Each dot is a disclosed trade, placed on the day it became public.{earnings.length > 0 ? " Dashed lines are earnings reports filed with the SEC." : !intraday && s.gaps?.earnings ? " Earnings dates: " + s.gaps.earnings : ""}</p>
           </div>
+          </div>
+          <div>
           <PaperTrade ticker={s.ticker} />
           {s.financials?.length ? <Financials rows={s.financials} bank={s.finBank} stale={s.finStale} /> : s.gaps?.financials ? <EmptyPanel title="Company finances" why={s.gaps.financials} /> : null}
+          </div>
+          </div>
+          <div className="v-cols">
           {s.calls && (s.calls.upcoming.length || s.calls.past.length) ? <CallsPanel calls={s.calls} />
             : s.gaps?.calls ? <EmptyPanel title="Shareholder calls" why={s.gaps.calls} /> : null}
           <div className="v-tiles">
@@ -275,7 +283,7 @@ export default function StockPage() {
           </div>
           {opts.length > 0 && (
             <div className="v-card v-panel">
-              <div className="v-panel__head"><h3>Options by Congress, 12 months</h3></div>
+              <div className="v-panel__head"><h2>Options by Congress, 12 months</h2></div>
               <div className="v-horizons" style={{ marginTop: 0 }}>
                 <div><b>{callsBought}</b><small>Calls bought</small></div>
                 <div><b>{putsBought}</b><small>Puts bought</small></div>
@@ -291,9 +299,10 @@ export default function StockPage() {
             note={`Reported to lda.gov by the company and the firms it hires.${s.lobbying[s.lobbying.length - 1].issues.length ? " Latest issues: " + s.lobbying[s.lobbying.length - 1].issues.slice(0, 4).join(", ") + "." : ""} Matched by company name.`} />}
           {!!s.contracts?.length && <QuarterBars title="Federal contract awards" rows={s.contracts.map((c) => ({ label: quarterLabel(c.q_start), amount: c.amount }))}
             note="Money the government committed to contracts, from USAspending.gov. Matched by company name, so subsidiaries with other names are missing." />}
+          </div>
           <section className="v-section">
             <header className="v-section__head"><h2>Who traded it</h2></header>
-            <div className="v-list">
+            <div className="v-list v-list--wide">
               {s.trades.length ? s.trades.slice(0, 30).map((t) => (
                 <Link key={t.id} href={`/m/${t.slug}`} className="v-card v-li">
                   <span className={`v-badge v-badge--${t.type}`} style={{ width: 40, height: 40, fontSize: 9 }}>{t.type === "sell" ? "Sell" : t.type === "buy" ? "Buy" : "Swap"}</span>

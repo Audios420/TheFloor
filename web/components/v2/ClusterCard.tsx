@@ -23,7 +23,7 @@ export default function ClusterCard({ c }: { c: Cluster }) {
           </div>
         )}
       </div>
-      <div className="v-split" aria-label={`${c.dem} Democrats, ${c.rep} Republicans, ${c.ind} Independents`}>{parties.map((p, i) => <i key={i} className={`p-${p}`} style={{ "--si": Math.min(i, 16) } as React.CSSProperties} />)}</div>
+      <div className="v-split" role="img" aria-label={`${c.dem} Democrats, ${c.rep} Republicans, ${c.ind} Independents`}>{parties.map((p, i) => <i key={i} className={`p-${p}`} style={{ "--si": Math.min(i, 16) } as React.CSSProperties} />)}</div>
       <div className="v-trade__foot">
         {c.bipartisan && <span className="v-chip">Bipartisan</span>}
         <small className="v-muted">{c.dem} D · {c.rep} R{c.ind ? ` · ${c.ind} I` : ""} · {shortMoney(c.amount_low)}–{shortMoney(c.amount_high)} combined</small>

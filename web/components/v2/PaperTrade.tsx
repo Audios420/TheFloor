@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { forget } from "@/components/v2/data";
+import { Sheet } from "@/components/v2/ui";
 import { copyShares } from "@/lib/paperCore";
 
 interface Acct { id: number; name: string; cash: number; value: number }
@@ -41,14 +42,14 @@ export default function PaperTrade({ ticker }: { ticker: string }) {
   return (
     <>
       <div className="v-card v-panel v-paper">
-        <div className="v-panel__head"><h3>Paper trade</h3><Link href="/paper" className="v-muted">Your accounts ›</Link></div>
+        <div className="v-panel__head"><h2>Paper trade</h2><Link href="/paper" className="v-muted">Your accounts ›</Link></div>
         <p className="v-note" style={{ margin: "0 0 10px" }}>Practice with pretend money. Nothing is sent to a broker.</p>
         <div className="v-row" style={{ marginTop: 0 }}>
           <button type="button" className="v-btn v-btn--gold" onClick={() => { setFrom(null); setOpen("buy"); }}>Buy</button>
           <button type="button" className="v-btn" onClick={() => { setFrom(null); setOpen("sell"); }}>Sell</button>
         </div>
       </div>
-      {open && <Sheet ticker={ticker} side0={open} from={from} onClose={() => {
+      {open && <OrderSheet ticker={ticker} side0={open} from={from} onClose={() => {
         setOpen(null);
         const u = new URL(window.location.href);
         if (u.searchParams.has("paper")) { u.searchParams.delete("paper"); u.searchParams.delete("from"); history.replaceState(null, "", u.pathname + u.search); }
@@ -57,7 +58,7 @@ export default function PaperTrade({ ticker }: { ticker: string }) {
   );
 }
 
-function Sheet({ ticker, side0, from, onClose }: { ticker: string; side0: "buy" | "sell"; from: number | null; onClose: () => void }) {
+function OrderSheet({ ticker, side0, from, onClose }: { ticker: string; side0: "buy" | "sell"; from: number | null; onClose: () => void }) {
   const [side, setSide] = useState(side0);
   const [accts, setAccts] = useState<Acct[] | null>(null);
   const [acct, setAcct] = useState<number | null>(null);
@@ -128,9 +129,8 @@ function Sheet({ ticker, side0, from, onClose }: { ticker: string; side0: "buy" 
   }
 
   return (
-    <div className="v-sheet" role="dialog" aria-modal="true" aria-label={`Paper ${side} ${ticker}`} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="v-sheet__panel">
-        <div className="v-panel__head"><h3>Paper {side} {ticker}</h3><button type="button" className="v-btn" onClick={onClose}>Close</button></div>
+    <Sheet label={`Paper ${side} ${ticker}`} onClose={onClose}>
+        <div className="v-panel__head"><h2>Paper {side} {ticker}</h2><button type="button" className="v-btn" onClick={onClose}>Close</button></div>
         {err && <p className="v-err" role="alert">{err}</p>}
         {done ? (
           <>
@@ -140,7 +140,7 @@ function Sheet({ ticker, side0, from, onClose }: { ticker: string; side0: "buy" 
               <button type="button" className="v-btn" onClick={() => { setDone(""); load(); }}>Another order</button>
             </div>
           </>
-        ) : accts === null ? <p>Loading…</p> : !accts.length ? (
+        ) : accts === null ? (err ? <button type="button" className="v-btn" onClick={load}>Try again</button> : <p>Loading…</p>) : !accts.length ? (
           <form className="v-form" onSubmit={openAccount} style={{ padding: 0 }}>
             <p>Open a paper account first. You can open more and rename them on the paper trading page.</p>
             <label className="v-field">Starting cash ($)
@@ -176,7 +176,6 @@ function Sheet({ ticker, side0, from, onClose }: { ticker: string; side0: "buy" 
               {busy ? "Placing…" : `Confirm ${side} of ${valid ? n : "?"} ${ticker}${total !== null ? ` for ${usd(total)}` : ""}`}</button>
           </>
         )}
-      </div>
-    </div>
+    </Sheet>
   );
 }

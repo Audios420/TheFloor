@@ -1,5 +1,6 @@
 // The Feed query, shared by /api/feed (pages of 30) and /api/feed/export (CSV).
 import { q } from "./db";
+import { feedSearchSql } from "./search";
 import { CHG_SQL, COMMITTEE_HIT_SQL, TRADE_COLS } from "./sql";
 import { FLAGGED_SQL } from "./v2/flags";
 
@@ -43,8 +44,7 @@ export async function feedRows(opts: { f: string; sort: string; query: string; l
     where.push(`t.disclosure_date >= $${params.length}::date`);
   }
   if (query) {
-    params.push(query.toUpperCase(), "%" + query.toLowerCase() + "%");
-    where.push(`(t.ticker = $${params.length - 1} OR lower(m.full_name) LIKE $${params.length} OR lower(coalesce(s.name, t.asset)) LIKE $${params.length})`);
+    where.push(await feedSearchSql(query, params));
   }
   params.push(limit, offset);
   // member_trades: the member's disclosed trades, all time. member_ret: their estimated 1-year return (member_stats).

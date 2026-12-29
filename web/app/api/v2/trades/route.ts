@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { feedRows, isSort } from "@/lib/feed";
+import { closeNote } from "@/lib/search";
 import { scoreContext } from "@/lib/v2/score";
 import { withScores } from "@/lib/v2/withScores";
 import { topScores } from "@/lib/v2/topScores";
@@ -19,7 +20,8 @@ export async function GET(req: NextRequest) {
   const query = (sp.get("q") || "").trim().slice(0, 60);
   const offset = Math.max(0, Math.min(5000, Number(sp.get("offset")) || 0));
   // Said on the first page of a Senate or House view when that chamber's trades aren't loading.
-  const note = offset === 0 && (f === "senate" || f === "house") ? await chamberLine(f === "senate" ? "Senate" : "House") : null;
+  const notes = offset ? [] : await Promise.all([f === "senate" || f === "house" ? chamberLine(f === "senate" ? "Senate" : "House") : null, closeNote(query)]);
+  const note = notes.filter(Boolean).join(" ") || null;
   if (sort === "score") {
     // Highest score first among all buys disclosed in the last 60 days (scores rest on recent signals). Sells have no score.
     if (f === "sell") return NextResponse.json({ trades: [], more: false, next: 0, note: "Sells have no Floor Score, so this list is empty. Pick another sort to see sells." });
