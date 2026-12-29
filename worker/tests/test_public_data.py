@@ -60,6 +60,41 @@ def test_contract_quarters():
     assert contracts.rise_for(date(2026, 8, 1), by_q) is None  # the second later quarter has no data yet
 
 
+
+def test_quarters_never_read_are_unknown_not_zero():
+    later = {date(2023, 10, 1): 200e6, date(2024, 1, 1): 100e6}  # contracts are read from Oct 2023
+    assert contracts.rise_for(date(2023, 9, 11), later) is None
+    assert contracts.rise_for(date(2023, 9, 11), {**later, date(2023, 7, 1): 0.0}) is None  # one of the two is still missing
+    hit = contracts.rise_for(date(2023, 9, 11), {**later, date(2023, 4, 1): 0.0, date(2023, 7, 1): 0.0})
+    assert hit["before"] == 0 and hit["after"] == 300_000_000
+
+
+def test_contracts_stop_at_the_time_limit_and_carry_on(db, monkeypatch):
+    m = db.member()
+    names = {"AAA": "Alpha Rockets", "BBB": "Bravo Ships", "CCC": "Charlie Tanks"}
+    for n, (t, name) in enumerate(names.items()):
+        db.execute("INSERT INTO securities (ticker, name) VALUES (%s, %s) ON CONFLICT (ticker) DO UPDATE SET name = EXCLUDED.name", (t, name))
+        for _ in range(3 - n):  # AAA is traded most
+            db.trade(m, t, traded=date(2026, 2, 10), disclosed=date(2026, 3, 1))
+    # AAA was read nine days ago, so it's due again, but after the ones never read.
+    db.execute("INSERT INTO kv (key, value) VALUES ('usas:AAA', to_jsonb((current_date - 9)::text))")
+    clock, asked = [0.0], []
+    monkeypatch.setattr(contracts.time, "monotonic", lambda: clock[0])
+    monkeypatch.setenv("CONTRACTS_MINUTES", "10")
+
+    class Slow:
+        def post(self, url, json=None, **kw):
+            clock[0] += 301  # two answers use up the ten minutes
+            asked.append(json["filters"]["recipient_search_text"][0])
+            return FakeResponse({"results": [{"aggregated_amount": 5e6, "time_period": {"fiscal_year": "2026", "quarter": "1"}}]})
+
+    out = contracts.sync(db.c, Slow(), date(2026, 1, 1))
+    assert out["budget_hit"] and out["companies"] == 2 and asked == ["bravo ships", "charlie tanks"]
+    assert {r["ticker"] for r in db.execute("SELECT ticker FROM contract_awards")} >= {"BBB", "CCC"}
+    out = contracts.sync(db.c, Slow(), date(2026, 1, 1))
+    assert "budget_hit" not in out and out["companies"] == 1 and asked[2:] == ["alpha rockets"]
+
+
 def test_contracts_sync_and_flag(db):
     m = db.member()
     db.execute("INSERT INTO securities (ticker, name) VALUES ('LMT', 'Lockheed Martin Corporation') ON CONFLICT (ticker) DO UPDATE SET name = EXCLUDED.name")

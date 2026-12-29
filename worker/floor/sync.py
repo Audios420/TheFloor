@@ -1,4 +1,5 @@
-"""The sync job: members -> House PTRs -> Senate PTRs -> prices -> leaderboard stats -> alerts.
+"""The sync job: members -> House PTRs -> Senate PTRs -> prices -> leaderboard stats -> new-trade alerts ->
+outside data -> flag alerts.
 
 The outside sites (SEC, hearings, FEC, lobbying, contracts) are read in threads alongside prices and stats, each within
 its own site's limits, and scanned paper filings are read by a separate background job (floor/scans.py), so a sync
@@ -651,6 +652,15 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
             c.commit()
             stats["option_details"] = options.refresh(c)
             c.commit()
+        # New-trade alerts use only what's ready by now, so they don't wait for a slow outside site. Saved (with the
+        # bookmark) before the wait, so a sync cut off during it doesn't send them again.
+        quiet = first_run or kind == "backfill"
+        progress("Alerts")
+        with timings.step("alerts"):
+            stats["notifications"] = alerts.generate(c, quiet=quiet)
+            c.commit()
+            alerts.email_digest(c)
+            c.commit()
         progress("Outside data")
         with timings.step("waiting for outside data"):
             stats["outside_data"] = outside.join()
@@ -661,10 +671,10 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
         with timings.step("context flags"):
             stats["context_flags"] = context.compute_all(c)
             c.commit()
-        progress("Alerts")
+        # Flag alerts need the outside data. The digest emails only what hasn't been emailed yet.
+        progress("Flag alerts")
         with timings.step("alerts"):
-            stats["notifications"] = alerts.generate(c, quiet=first_run or kind == "backfill")
-            stats["flag_notifications"] = alerts.flag_alerts(c, quiet=first_run or kind == "backfill")
+            stats["flag_notifications"] = alerts.flag_alerts(c, quiet=quiet)
             c.commit()
             alerts.email_digest(c)
             c.commit()

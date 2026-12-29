@@ -41,6 +41,10 @@ export function money(n: number | null | undefined): string {
 
 export function shortMoney(n: number | null | undefined): string {
   if (n === null || n === undefined) return "?";
+  if (n >= 999.5e6) { // from here the M form would round to $1000M
+    const v = Number((n / 1e9).toFixed(1));
+    return "$" + (v >= 10 || Number.isInteger(v) ? Math.round(n / 1e9) : v.toFixed(1)) + "B";
+  }
   if (n >= 1e6) {
     const v = n / 1e6;
     return "$" + (v >= 10 || Number.isInteger(v) ? Math.round(v) : v.toFixed(1)) + "M";

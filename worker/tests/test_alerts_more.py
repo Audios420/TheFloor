@@ -74,3 +74,13 @@ def test_replace_flags_keeps_first_seen(db):
     assert r["detail"] == {"x": 2} and r["computed_at"].year == 2026 and r["computed_at"].month == 1
     replace_flags(db.c, "held_past_election", {})
     assert not db.execute("SELECT 1 FROM trade_flags WHERE trade_id = %s", (t,)).fetchone()
+
+
+def test_billions_are_written_with_b():
+    """The same cases as web/tests/format.test.mjs."""
+    for n, want in ((13962607042, "$14B"), (6787481998, "$6.8B"), (10**9, "$1B"), (999_950_000, "$1B"), (999_500_000, "$1B"),
+                    (9_960_000_000, "$10B"), (999_400_000, "$999M"), (290197623, "$290M"), (5_000_000, "$5M"), (1_500_000, "$1.5M"),
+                    (15000, "$15K")):
+        assert alerts.short_money(n) == want, n
+    assert alerts.amount_text(1_000_000, 5_000_000) == "$1M–$5M"
+    assert alerts.amount_text(50_000_001, None) == "over $50M"

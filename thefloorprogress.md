@@ -427,6 +427,14 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - **Computers (1024px and up):** tabs down the left, pages in two columns, Trades filters always open. All in the last block of `v2.css`
       (`v-two`, `v-cols`, `v-list--wide`, `v-side`); the order on the page is the same as on a phone.
 
+48. **Alerts no longer wait for contracts, billions, false contract flags** (2026-12-29, branch `claude/project-thread-boqq8i`).
+    - **Alerts:** the sync of Dec 28, 7:03 PM took 71 minutes, all of it waiting for USAspending. New-trade alerts (and their email)
+      now go out before the sync waits for the outside sites; flag alerts, which need that data, still come after.
+    - **Contracts** stop after `CONTRACTS_MINUTES` (10) and the next sync carries on, companies never read first, then the ones read longest ago.
+    - **Amounts** of $1B and up read "$14B" or "$6.8B" instead of "$13963M" (`shortMoney` and `short_money`; keep the two in step).
+    - **Contract flags** need all four quarters read. Contracts start in Oct 2023, and earlier quarters used to count as $0 ("up from $0").
+      The next sync's context flags step removes the wrong ones.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

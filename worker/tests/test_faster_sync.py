@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import date, timedelta
 
 import psycopg
 import pytest
 
 from floor import scans, sync
+from floor.db import kv_set
+from floor.flagstore import replace_flags
 from tests.conftest import URL
 
 
@@ -188,3 +191,64 @@ def test_sync_now_waits_while_the_scan_job_refreshes(db, monkeypatch):
         assert sync.take_request() == {}
         other.execute("SELECT pg_advisory_unlock(777)")
     assert c.execute("SELECT status FROM sync_requests ORDER BY id DESC LIMIT 1").fetchone()["status"] == "pending"
+
+
+def test_new_trade_alerts_go_out_while_an_outside_site_is_slow_and_only_once(db, monkeypatch):
+    today = date.today()
+    m = db.member("Quick Trader")
+    old = db.trade(m, "OLD", traded=today - timedelta(days=30), disclosed=today - timedelta(days=20))
+    kv_set(db.c, "alerts_last_trade_id", old)
+    kv_set(db.c, "flag_alerts_at", "2026-01-01T00:00:00+00:00")
+    uid = db.execute("INSERT INTO users (username) VALUES ('slow-site-test') RETURNING id").fetchone()["id"]
+    db.execute("INSERT INTO follows (user_id, member_id, bell) VALUES (%s, %s, true)", (uid, m))
+    db.execute("DELETE FROM alert_rules WHERE user_id = %s", (uid,))
+    db.execute("INSERT INTO alert_rules (user_id, rule, enabled) VALUES (%s, 'flag_hearing', true)", (uid,))
+    db.execute("""INSERT INTO alert_settings (user_id, email) VALUES (%s, true)
+                  ON CONFLICT (user_id) DO UPDATE SET email = true""", (uid,))
+
+    # Everything a sync reads from outside is replaced; the order of its steps is the real one.
+    for mod, name in ((sync.legislators, "fetch_all"), (sync.legislators, "Directory")):
+        monkeypatch.setattr(mod, name, lambda *a, **k: {"legislators-current.json": [], "legislators-historical.json": []})
+    monkeypatch.setattr(sync, "_daily", lambda c, key: False)
+    monkeypatch.setattr(sync, "sync_senate", lambda *a: None)
+    monkeypatch.setattr(sync.legislators, "reconcile_unmatched", lambda c, d: 0)
+    monkeypatch.setattr(sync.paper, "sync", lambda c, s: {})
+    new = []
+
+    def house(c, d, s, stats):
+        if not new:
+            new.append(db.trade(m, "NEW", traded=today - timedelta(days=5), disclosed=today - timedelta(days=1)))
+    monkeypatch.setattr(sync, "sync_house", house)
+
+    def connect():  # the sync's own connection first, then one per outside thread
+        return Shared(db.c) if threading.current_thread() is threading.main_thread() else FakeConn()
+    monkeypatch.setattr(sync, "connect", connect)
+
+    emails, first_email, in_time = [], threading.Event(), []
+
+    def send(subject, text):
+        emails.append(text)
+        first_email.set()
+    monkeypatch.setattr(sync.alerts, "smtp_configured", lambda: True)
+    monkeypatch.setattr(sync.alerts, "send_email", send)
+
+    def slow(c, s, since, budget):  # answers only once the alert email is out, or gives up
+        in_time.append(first_email.wait(5))
+        return {"companies": 1}
+    monkeypatch.setattr(sync, "OUTSIDE_GROUPS", (("contracts", (("contracts", slow, "X_CON", 1),), object),))
+
+    def flags(c):
+        return replace_flags(c, "before_hearing", {new[0]: {"hearing_date": str(today), "days": 5}})
+    monkeypatch.setattr(sync.context, "compute_all", flags)
+
+    def kinds():
+        return [r["kind"] for r in db.execute("SELECT kind FROM notifications WHERE user_id = %s ORDER BY id", (uid,))]
+
+    stats = sync.run(skip_prices=True)
+    assert db.execute("SELECT status, error FROM sync_runs ORDER BY id DESC LIMIT 1").fetchone() == {"status": "ok", "error": None}
+    assert in_time == [True]
+    assert stats["notifications"] == 1 and stats["flag_notifications"] == 1 and kinds() == ["follow", "flag_hearing"]
+    assert len(emails) == 2 and "Followed member" in emails[0]
+    assert "Before a hearing" in emails[1] and "Followed member" not in emails[1]
+    stats = sync.run(skip_prices=True)
+    assert stats["notifications"] == 0 and stats["flag_notifications"] == 0 and len(kinds()) == 2 and len(emails) == 2
