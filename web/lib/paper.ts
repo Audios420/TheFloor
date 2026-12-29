@@ -2,8 +2,8 @@
 // fetches; nothing is ever sent to a brokerage. Money is NUMERIC and every sum that moves cash or cost runs in SQL.
 import { one, pool, q } from "./db";
 import { decideFill, roundPrice, type Fill } from "./paperCore";
-import { live } from "./quotes";
-import { placeOrderWith, type OrderIn, type OrderOut } from "./paperOrders";
+import { hoursOn, live, nyParts } from "./quotes";
+import { OrderError, placeOrderWith, type OrderIn, type OrderOut } from "./paperOrders";
 import type { NextRequest } from "next/server";
 import { baseUrl } from "./oauth";
 import { sameOriginPost } from "./sameOrigin";
@@ -14,11 +14,29 @@ export interface AccountSummary {
   ret_pct: number; spy_ret_pct: number | null; positions: number;
 }
 
+let ready: Promise<unknown> | null = null;
+/** The worker's schema adds this too; this covers a web deploy that lands first. */
+function ensurePaperColumns() {
+  ready ??= pool.query(`ALTER TABLE paper_orders ADD COLUMN IF NOT EXISTS gain NUMERIC(16, 2)`).catch((e) => { ready = null; throw e; });
+  return ready;
+}
+
+/** Runs fn over a list, a few at a time, so an account with many holdings doesn't hit a price source's rate limit. */
+async function few<T, R>(list: T[], fn: (x: T) => Promise<R>, at = 6): Promise<R[]> {
+  const out: R[] = new Array(list.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(at, list.length) }, async () => { while (i < list.length) { const k = i++; out[k] = await fn(list[k]); } }));
+  return out;
+}
+
 /** The price an order would fill at now: latest when the market is open, last close when it isn't. */
 export async function quoteFor(ticker: string, owner: boolean, now = new Date()): Promise<{ fill: Fill; source: string | null; session: string | null; ext_price: number | null }> {
   const v = await live(ticker, "1D", owner).catch(() => null);
   if (!v) return { fill: decideFill(null, now), source: null, session: null, ext_price: null };
-  return { fill: decideFill({ price: v.price, as_of: v.as_of, session: v.session, source: v.source }, now), source: v.source, session: v.session, ext_price: v.ext_price };
+  const n = nyParts(now), open = hoursOn(n.date, n.dow)?.open;
+  const p = v.as_of ? nyParts(v.as_of) : null, close = p && hoursOn(p.date, p.dow)?.close;
+  return { fill: decideFill({ price: v.price, as_of: v.as_of, session: v.session, source: v.source,
+    open_min: v.session === "regular" && open !== undefined ? n.min - open : null, at_close: !!p && p.min === close }, now), source: v.source, session: v.session, ext_price: v.ext_price };
 }
 
 /** A price to value a holding: the latest recent price, or the last stored daily close. */
@@ -39,7 +57,7 @@ export async function holdings(accountId: number, owner: boolean): Promise<Holdi
   const rows = await q<{ ticker: string; shares: number; cost: number; name: string | null }>(
     `SELECT p.ticker, p.shares, p.cost, s.name FROM paper_positions p LEFT JOIN securities s ON s.ticker = p.ticker
      WHERE p.account_id = $1 ORDER BY p.cost DESC`, [accountId]);
-  const marks = await Promise.all(rows.map((r) => markPrice(r.ticker, owner)));
+  const marks = await few(rows, (r) => markPrice(r.ticker, owner));
   return rows.map((r, i) => {
     const { price, at } = marks[i];
     const value = price === null ? null : r2(r.shares * price);
@@ -71,11 +89,23 @@ export async function accountFor(uid: number, id: number) {
 }
 
 export async function createAccount(uid: number, name: string, cash: string, owner: boolean) {
-  const n = await one<{ n: number }>(`SELECT count(*)::int AS n FROM paper_accounts WHERE user_id = $1`, [uid]);
-  if ((n?.n || 0) >= 10) throw new Error("You can have up to 10 paper accounts.");
   const spy = await spyNow(owner);
-  return one<{ id: number }>(`INSERT INTO paper_accounts (user_id, name, starting_cash, cash, start_spy) VALUES ($1, $2, $3::numeric, $3::numeric, $4) RETURNING id`,
-    [uid, name, cash, spy]);
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [uid]); // two requests at once can't both be the tenth
+    const n = await c.query(`SELECT count(*)::int AS n FROM paper_accounts WHERE user_id = $1`, [uid]);
+    if (n.rows[0].n >= 10) throw new OrderError("You can have up to 10 paper accounts.");
+    const r = await c.query(`INSERT INTO paper_accounts (user_id, name, starting_cash, cash, start_spy) VALUES ($1, $2, $3::numeric, $3::numeric, $4) RETURNING id`,
+      [uid, name, cash, spy]);
+    await c.query("COMMIT");
+    return r.rows[0] as { id: number };
+  } catch (e) {
+    await c.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
 }
 
 /** Start an account over: holdings, orders and dividends go, cash goes back to the start (or a new amount). */
@@ -103,11 +133,22 @@ export type { OrderIn, OrderOut } from "./paperOrders";
 
 /** Fill one order at a price the server fetches now (see lib/paperOrders.ts for the locking). */
 export async function placeOrder(uid: number, accountId: number, o: OrderIn, owner: boolean, now = new Date()): Promise<OrderOut> {
+  await ensurePaperColumns();
   return placeOrderWith(pool, uid, accountId, o, await quoteFor(o.ticker, owner, now));
 }
 
+/** What sales made or lost against what the shares cost, and dividends received, since the account started. */
+export async function earned(accountId: number): Promise<{ sales: number; dividends: number }> {
+  await ensurePaperColumns();
+  const r = await one<{ sales: number; dividends: number }>(
+    `SELECT (SELECT coalesce(sum(gain), 0) FROM paper_orders WHERE account_id = $1) AS sales,
+            (SELECT coalesce(sum(cash), 0) FROM paper_events WHERE account_id = $1 AND kind = 'dividend') AS dividends`, [accountId]);
+  return r ?? { sales: 0, dividends: 0 };
+}
+
 export async function orders(accountId: number, limit = 100) {
-  return q(`SELECT o.id, o.ticker, o.side, o.shares, o.price, o.amount, o.price_at, o.price_source, o.session, o.created_at,
+  await ensurePaperColumns();
+  return q(`SELECT o.id, o.ticker, o.side, o.shares, o.price, o.amount, o.price_at, o.price_source, o.session, o.gain, o.created_at,
                    m.full_name AS copied_from, m.slug AS copied_slug
             FROM paper_orders o LEFT JOIN trades t ON t.id = o.source_trade_id LEFT JOIN members m ON m.id = t.member_id
             WHERE o.account_id = $1 ORDER BY o.created_at DESC, o.id DESC LIMIT $2`, [accountId, limit]);
@@ -121,7 +162,8 @@ export async function events(accountId: number) {
 export async function knownTicker(raw: unknown): Promise<string | null> {
   const t = typeof raw === "string" ? raw.trim().toUpperCase() : "";
   if (!/^[A-Z][A-Z0-9.-]{0,9}$/.test(t)) return null;
-  const k = await one(`SELECT 1 FROM securities WHERE ticker = $1 UNION ALL SELECT 1 FROM prices WHERE ticker = $1 LIMIT 1`, [t]);
+  const k = await one(`SELECT 1 FROM securities WHERE ticker = $1 UNION ALL SELECT 1 FROM prices WHERE ticker = $1
+                       UNION ALL SELECT 1 FROM trades WHERE ticker = $1 LIMIT 1`, [t]);
   return k ? t : null;
 }
 

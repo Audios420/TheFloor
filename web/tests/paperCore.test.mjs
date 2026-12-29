@@ -1,7 +1,7 @@
 // Tests for lib/paperCore.ts: when a paper order fills, at what price, and input checks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyShares, decideFill, parseCash, parseName, parseShares, roundPrice } from "../lib/paperCore.ts";
+import { copyShares, decideFill, parseCash, parseId, parseName, partShares, parseShares, roundPrice } from "../lib/paperCore.ts";
 
 const now = new Date("2026-12-28T17:00:00Z"); // a Monday, 12:00 in New York
 const ago = (min) => new Date(now.getTime() - min * 60e3).toISOString();
@@ -56,4 +56,32 @@ test("prices are rounded to the cent, or a hundredth of a cent under $1", () => 
   assert.equal(roundPrice(483.1744527), 483.17);
   assert.equal(roundPrice(0.123456), 0.1235);
   assert.equal(decideFill({ price: 101.256, as_of: ago(1), session: "regular", source: "yahoo" }, now).price, 101.26);
+});
+
+test("just after the open, with only yesterday's price, it says so instead of filling", () => {
+  const f = decideFill({ price: 99, as_of: ago(60 * 20), session: "regular", source: "yahoo", open_min: 5 }, now);
+  assert.equal(f.ok, false);
+  assert.match(f.error, /just opened/);
+});
+
+test("after hours, a price from before the closing minutes isn't called the close", () => {
+  const q = { price: 99, as_of: ago(20), session: "after", source: "yahoo" };
+  assert.match(decideFill({ ...q, at_close: false }, now).note, /last price before the close/);
+  assert.match(decideFill({ ...q, at_close: true }, now).note, /at the last close/);
+});
+
+test("account ids: only what the database can hold", () => {
+  assert.equal(parseId("12"), 12);
+  for (const bad of ["99999999999", "abc", "-1", "1.5", undefined]) assert.equal(parseId(bad), 0);
+});
+
+test("quick sizes never cost more than the cash or sell more than is held", () => {
+  assert.equal(partShares("buy", 1, 33.33, 100, 0), 3);
+  assert.equal(partShares("buy", 1, 33.34, 100, 0), 2);
+  assert.equal(partShares("buy", 0.25, 100, 1000, 0), 2);
+  assert.equal(partShares("buy", 1, null, 1000, 0), 0);
+  assert.equal(partShares("buy", 1, 0.1, 0.3, 0), 3);
+  assert.equal(partShares("sell", 0.25, 10, 0, 3), 1);
+  assert.equal(partShares("sell", 1, null, 0, 7), 7);
+  assert.equal(partShares("sell", 1, 10, 0, 0), 0);
 });

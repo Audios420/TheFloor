@@ -435,6 +435,19 @@ Secrets live only in `/root/floor-report/.env`, which isn't copied here: login, 
     - **Contract flags** need all four quarters read. Contracts start in Oct 2023, and earlier quarters used to count as $0 ("up from $0").
       The next sync's context flags step removes the wrong ones.
 
+49. **Paper trading tested and improved** (2026-12-29, branch `claude/project-thread-llsfw0`). Tested on a private copy with made-up prices and a
+    set clock: before, at and after the open, after the close, a holiday, a weekend and the price source down.
+    - **Fixed, orders:** for up to 5 minutes after the open an order could fill at the day before's close (the cached price outlived the change of
+      session, `lib/quotes.ts`); prices could be stamped a few minutes in the future; a lost answer now asks again with the same key, so it never
+      fills twice and says what filled; Copy trade works for a stock with no stored prices yet; bad ids and empty requests are refused, not a crash.
+    - **Fixed, splits and dividends** (`worker/floor/paper.py`): an order counts on the day its *price* is from, so one placed before the open
+      on an ex-date gets the split or dividend; a 1-for-3 split no longer loses a share (`ratio` has 18 decimals); a fraction waits for that day's
+      price; old shares sold right after a reverse split, before the sync knew of it, are taken back at that day's price.
+    - **New:** just after the open, when the full-market feed still ends at yesterday, the owner's orders use live IEX prices; quick sizes (10%, 25%,
+      50%, Max or All); Buy more and Sell on each holding (`/s/X?paper=sell&acct=4`); the gain of each sale (`paper_orders.gain`), with totals for shares
+      held, sales and dividends; prices refresh every minute. The order sheet no longer prices every holding first (`/api/paper?brief=1`).
+    - **Not confirmed live:** a fill during market hours with the real Alpaca feed, and Yahoo's timing for a split on the morning of its ex-date.
+
 ## Server status (2026-12-27)
 
 The VPS behind thefloor.rekit.tech was taken down by the owner, so the live site, its database and its nightly backups

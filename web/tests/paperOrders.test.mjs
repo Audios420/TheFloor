@@ -84,3 +84,18 @@ test("no price means no fill, and nothing changes", opts, async () => {
     { fill: { ok: false, error: "no price" }, source: null, session: null }), /no price/);
   assert.equal(await cash(a), "1000.00");
 });
+
+test("a sale records what it made against the average cost", opts, async () => {
+  const a = await newAccount("10000.00");
+  const go = (side, shares, price) => placeOrderWith(pool, uid, a, { ticker: "GAIN", side, shares, clientKey: key(), fromTradeId: null }, at(price));
+  assert.equal((await go("buy", 3, 10.01)).gain, null);
+  assert.equal((await go("sell", 1, 12)).gain, 1.99);
+  assert.equal((await go("sell", 2, 9.5)).gain, -1.02);
+  const r = await pool.query(`SELECT sum(gain)::text AS g FROM paper_orders WHERE account_id = $1`, [a]);
+  assert.equal((Number(await cash(a)) - 10000).toFixed(2), r.rows[0].g); // everything sold: cash moved by the gains exactly
+});
+
+test("an order worth less than a cent is refused", opts, async () => {
+  const a = await newAccount("1000.00");
+  await assert.rejects(placeOrderWith(pool, uid, a, { ticker: "TINY", side: "buy", shares: 1, clientKey: key(), fromTradeId: null }, at(0.001)), /less than one cent/);
+});
