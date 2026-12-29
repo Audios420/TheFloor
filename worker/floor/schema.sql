@@ -565,13 +565,16 @@ CREATE TABLE IF NOT EXISTS paper_events (
   ticker      TEXT NOT NULL,
   kind        TEXT NOT NULL CHECK (kind IN ('split', 'dividend')),
   d           DATE NOT NULL,                            -- ex-date
-  ratio       NUMERIC(14, 6),                           -- split: new shares per old share
+  ratio       NUMERIC(30, 18),                          -- split: new shares per old share
   per_share   NUMERIC(14, 6),                           -- dividend: cash per share
   shares      NUMERIC(20, 6) NOT NULL,                  -- shares it applied to
-  cash        NUMERIC(16, 2),                           -- dividend paid
+  cash        NUMERIC(16, 2),                           -- dividend paid, or a split's cash for a fraction (below 0: taken back)
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (account_id, ticker, kind, d)
 );
+-- Six decimals turned a 1-for-3 reverse split into slightly less than a third, which lost a share.
+ALTER TABLE paper_events ALTER COLUMN ratio TYPE NUMERIC(30, 18);
+ALTER TABLE paper_orders ADD COLUMN IF NOT EXISTS gain NUMERIC(16, 2);  -- a sale's money less what those shares cost
 -- Amended reports (floor/amendments.py): a row an amended report corrected replaces the original's row, keeps the
 -- original's disclosure date, and records here the date the amendment was filed.
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS amended_on DATE;

@@ -40,7 +40,7 @@ export interface Live {
 const ALPACA = "https://data.alpaca.markets/v2/stocks/bars";
 const YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/";
 const SIP_DELAY_MS = 15 * 60 * 1000 + 30 * 1000; // the free full-market feed needs an end at least 15 minutes back
-const STALE_IEX_MS = 30 * 60 * 1000;
+const STALE_MS = 30 * 60 * 1000;
 
 // ---- NYSE calendar ---------------------------------------------------------------------------------------------
 //
@@ -143,7 +143,8 @@ export function shape(ticker: string, range: Range, source: Source, all: Bar[], 
     ticker, range, source,
     delay_min: source === "alpaca_sip" ? 15 : source === "alpaca_iex" ? 0 : 15,
     price: last ? last.close : null,
-    as_of: last ? barEnd(last.d, range === "1D" ? 5 : 30) : null,
+    // A bar still being built ends in the future: its price is as of now.
+    as_of: last ? new Date(Math.min(Date.parse(barEnd(last.d, range === "1D" ? 5 : 30)), Math.max(now.getTime(), Date.parse(last.d)))).toISOString() : null,
     prev_close: before.length ? before[before.length - 1].close : null,
     ext_price: ext ? ext.close : null,
     ext_as_of: ext ? ext.d : null,
@@ -228,6 +229,8 @@ async function yahooBars(ticker: string, range: Range, f: typeof fetch): Promise
 // ---- Entry point -----------------------------------------------------------------------------------------------
 
 const cache = new Map<string, { at: number; ttl: number; v: Live }>();
+/** Questions being asked right now, so several views of one stock at once ask the source once. */
+const asking = new Map<string, Promise<Live | null>>();
 
 /** Seconds an answer stays fresh: a minute while the market trades, longer when nothing moves. */
 export function ttlFor(range: Range, s: Session): number {
@@ -245,8 +248,20 @@ export async function live(ticker: string, range: Range, useAlpaca: boolean, opt
   const keys = useAlpaca ? alpacaKeys(opts.env) : null;
   const key = `${keys ? "a" : "y"}:${ticker}:${range}`;
   const hit = cache.get(key);
-  if (hit && now.getTime() - hit.at < hit.ttl * 1000) return hit.v;
+  // An answer from before the open or the close is out of date the moment the session changes.
+  if (hit && now.getTime() - hit.at < hit.ttl * 1000 && hit.v.session === sessionAt(now)) return hit.v;
+  const going = asking.get(key);
+  if (going) return going;
+  const p = ask(ticker, range, keys, key, now, f).finally(() => asking.delete(key));
+  asking.set(key, p);
+  return p;
+}
 
+/** Trading is on, but this price is old: the full-market feed just after the open, or a stock quiet on one exchange. */
+const stale = (v: Live, now: Date) => !v.as_of || (v.session === "regular" && now.getTime() - Date.parse(v.as_of) > STALE_MS);
+const newer = (a: Live | null, b: Live | null) => (!a ? b : !b ? a : (b.as_of || "") > (a.as_of || "") ? b : a);
+
+async function ask(ticker: string, range: Range, keys: { id: string; secret: string } | null, key: string, now: Date, f: typeof fetch): Promise<Live | null> {
   let v: Live | null = null;
   if (keys) {
     try {
@@ -259,21 +274,21 @@ export async function live(ticker: string, range: Range, useAlpaca: boolean, opt
           sipRefusedAt = now.getTime();
         }
       }
-      if (!v) {
+      // For the first 15 minutes after the open the full-market feed still ends at the day before; IEX is live.
+      if (!v || (range === "1D" && stale(v, now))) {
         const b = await alpacaBars(keys, ticker, range, "iex", now, f);
         const lv = b.length ? shape(ticker, range, "alpaca_iex", b, now) : null;
         // One exchange can go quiet on a thinly traded stock: then Yahoo's whole-market price is the better one.
-        const stale = !lv?.as_of || (lv.session === "regular" && now.getTime() - Date.parse(lv.as_of) > STALE_IEX_MS);
-        if (lv && !stale) v = lv;
+        if (lv && !stale(lv, now)) v = lv;
       }
     } catch (e) {
       console.warn(`recent prices: Alpaca failed for ${ticker} (${e instanceof AlpacaError ? e.status : "network"}), using Yahoo`);
     }
   }
-  if (!v) {
+  if (!v || (range === "1D" && stale(v, now))) {
     try {
       const b = await yahooBars(ticker, range, f);
-      if (b.length) v = shape(ticker, range, "yahoo", b, now);
+      if (b.length) v = newer(v, shape(ticker, range, "yahoo", b, now));
     } catch (e) {
       console.warn(`recent prices: Yahoo failed for ${ticker}: ${(e as Error).message}`);
     }
@@ -286,4 +301,4 @@ export async function live(ticker: string, range: Range, useAlpaca: boolean, opt
 }
 
 /** For tests: forget cached answers and the full-market refusal. */
-export function resetQuotes(): void { cache.clear(); sipRefusedAt = 0; }
+export function resetQuotes(): void { cache.clear(); asking.clear(); sipRefusedAt = 0; }

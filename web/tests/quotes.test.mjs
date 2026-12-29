@@ -167,3 +167,38 @@ test("a stray weekend print is not shown as an after-hours price", () => {
   assert.equal(v.ext_price, null);
   assert.equal(v.session, "closed");
 });
+
+const isDay = (d) => (b) => b.d.startsWith(d);
+test("just after the open the full-market feed only has yesterday, so live IEX trades are used", async () => {
+  resetQuotes();
+  const { f, calls } = fakeFetch({ sip: () => json(200, toAlpaca(twoDays.filter(isDay(TUE)))), iex: () => json(200, toAlpaca([...twoDays.filter(isDay(TUE)), ...bars(WED, "14:30:00", "14:40:00", 5, 200)])) });
+  const now = new Date("2026-12-16T14:38:00Z"); // 9:38 AM
+  const v = await live("LMT", "1D", true, { now, fetch: f, env });
+  assert.equal(v.source, "alpaca_iex");
+  assert.equal(v.as_of, now.toISOString()); // the 9:35 candle is still being built: never "as of" the future
+  assert.deepEqual(calls.map((c) => c.kind), ["sip", "iex"]);
+});
+
+test("a stock nobody has traded today keeps the newest price any source has", async () => {
+  resetQuotes();
+  const tue = toAlpaca(twoDays.filter(isDay(TUE)));
+  const { f } = fakeFetch({ sip: () => json(200, tue), iex: () => json(200, tue) });
+  const { v } = await quietly(() => live("LMT", "1D", true, { now: new Date("2026-12-16T16:00:00Z"), fetch: f, env }));
+  assert.equal(v.source, "alpaca_sip");
+  assert.equal(v.as_of, "2026-12-15T21:00:00.000Z");
+});
+
+test("an answer from before the open isn't reused once the market opens", async () => {
+  resetQuotes();
+  const { f, calls } = fakeFetch({ yahoo: () => json(200, toYahoo(twoDays.filter((b) => b.d < "2026-12-16T14:30"))) });
+  assert.equal((await live("LMT", "1D", false, { now: new Date("2026-12-16T14:29:00Z"), fetch: f })).session, "pre");
+  assert.equal((await live("LMT", "1D", false, { now: new Date("2026-12-16T14:31:00Z"), fetch: f })).session, "regular");
+  assert.equal(calls.length, 2);
+});
+
+test("several views of one stock at once ask the source once", async () => {
+  resetQuotes();
+  const { f, calls } = fakeFetch({ yahoo: () => json(200, toYahoo(twoDays)) });
+  await Promise.all([1, 2, 3].map(() => live("LMT", "1D", false, { now: atClose, fetch: f })));
+  assert.equal(calls.length, 1);
+});

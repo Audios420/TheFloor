@@ -13,18 +13,18 @@ def _account(db, cash="10000.00", started="2026-09-01"):
                            VALUES (%s, 't', %s, %s, %s) RETURNING id""", (uid, cash, cash, started + "T15:00:00Z")).fetchone()["id"]
 
 
-def _order(db, a, ticker, side, shares, price, when):
+def _order(db, a, ticker, side, shares, price, when, price_at=None):
     amt = (Decimal(shares) * Decimal(str(price))).quantize(Decimal("0.01"))
-    db.c.execute("""INSERT INTO paper_orders (account_id, ticker, side, shares, price, amount, price_source, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, 'test', %s)""", (a, ticker, side, shares, price, amt, when + "T15:00:00Z"))
+    db.c.execute("""INSERT INTO paper_orders (account_id, ticker, side, shares, price, amount, price_source, created_at, price_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, 'test', %s, %s)""", (a, ticker, side, shares, price, amt, when + "T15:00:00Z", price_at))
     if side == "buy":
         db.c.execute("""INSERT INTO paper_positions (account_id, ticker, shares, cost) VALUES (%s, %s, %s, %s)
                         ON CONFLICT (account_id, ticker) DO UPDATE SET shares = paper_positions.shares + EXCLUDED.shares,
                         cost = paper_positions.cost + EXCLUDED.cost""", (a, ticker, shares, amt))
     else:
+        db.c.execute("DELETE FROM paper_positions WHERE shares = %s AND account_id = %s AND ticker = %s", (shares, a, ticker))
         db.c.execute("""UPDATE paper_positions SET cost = cost - round(cost * %s / shares, 2), shares = shares - %s
                         WHERE account_id = %s AND ticker = %s""", (shares, shares, a, ticker))
-    db.c.execute("DELETE FROM paper_positions WHERE shares <= 0")
 
 
 def _state(db, a, t):
@@ -89,3 +89,43 @@ def test_parse_events():
     assert divs == [(date(2026, 11, 14), Decimal("0.51"))]
     assert splits == [(date(2026, 11, 14), Decimal("1.5"))]
     assert closes == {date(2026, 11, 14): 61.5}
+
+
+def test_one_for_three_split_keeps_every_whole_share(db):
+    a = _account(db)
+    _order(db, a, "THR", "buy", 30, 2, "2026-10-01")
+    third = Decimal(1) / Decimal(3)
+    paper.apply_for_ticker(db.c, "THR", [(date(2026, 11, 10), Decimal("1"))], [(date(2026, 10, 20), third)], {date(2026, 10, 20): 6.0}, today=date(2026, 12, 1))
+    cash, pos = _state(db, a, "THR")
+    assert pos == (Decimal(10), Decimal("60.00"))
+    assert cash == Decimal("10010.00")  # the later dividend counts 10 shares, not 9
+
+
+def test_order_before_the_open_on_the_ex_date_counts_as_the_day_before(db):
+    """It filled at the previous close: old shares, dividend still in the price. The account opened that morning too."""
+    a = _account(db, started="2026-10-20")
+    _order(db, a, "PRE", "buy", 10, 1000, "2026-10-20", price_at="2026-10-19T20:00:00Z")
+    ex = date(2026, 10, 20)
+    assert paper.apply_for_ticker(db.c, "PRE", [(ex, Decimal("1"))], [(ex, Decimal(10))], {ex: 100.0}, today=ex) == 2
+    cash, pos = _state(db, a, "PRE")
+    assert pos == (Decimal(100), Decimal("10000.00"))
+    assert cash == Decimal("10010.00")
+
+
+def test_old_shares_sold_after_a_reverse_split_are_taken_back(db):
+    a = _account(db, cash="10000.00")
+    _order(db, a, "REV", "buy", 100, 2, "2026-10-01")
+    _order(db, a, "REV", "sell", 100, 20, "2026-10-20")  # really 10 new shares: 90 never existed
+    ex = date(2026, 10, 20)
+    paper.apply_for_ticker(db.c, "REV", [], [(ex, Decimal("0.1"))], {ex: 20.0}, today=ex)
+    cash, pos = _state(db, a, "REV")
+    assert pos is None
+    assert cash == Decimal("8200.00")  # 90 x $20 back
+
+
+def test_a_fraction_waits_for_that_days_price(db):
+    a = _account(db)
+    _order(db, a, "WAI", "buy", 15, 2, "2026-10-01")
+    ex = date(2026, 10, 20)
+    assert paper.apply_for_ticker(db.c, "WAI", [], [(ex, Decimal("0.1"))], {}, today=ex) == 0
+    assert paper.apply_for_ticker(db.c, "WAI", [], [(ex, Decimal("0.1"))], {ex: 21.0}, today=ex) == 1

@@ -9,7 +9,9 @@ each account once (table paper_events):
   the ex-date. (Brokerages pay a few weeks later; crediting on the ex-date keeps it simple.)
 
 "Shares held before the ex-date" is worked out from the account's own order history and earlier splits, so a sync
-that runs late still pays the right amount. Events on or before the day an account started (or was reset) don't apply.
+that runs late still pays the right amount. An order counts on the day its price is from, not the day it was placed: one
+placed before the open on the ex-date filled at the close of the day before, a price that still included the dividend or
+was still in old shares. Orders go when an account is reset, so events from before an account started never apply.
 """
 from __future__ import annotations
 
@@ -25,6 +27,8 @@ log = logging.getLogger(__name__)
 NY = ZoneInfo("America/New_York")
 LOOKBACK_DAYS = 120
 CENT = Decimal("0.01")
+MICRO = Decimal("0.000001")  # share counts are kept to six decimals
+ORDER_DAY = "(coalesce(price_at, created_at) AT TIME ZONE 'America/New_York')::date"
 
 
 def parse_events(payload: dict) -> tuple[list[tuple[date, Decimal]], list[tuple[date, Decimal]], dict[date, float]]:
@@ -48,12 +52,17 @@ def parse_events(payload: dict) -> tuple[list[tuple[date, Decimal]], list[tuple[
     return divs, sorted(splits), closes
 
 
+def _times(shares: Decimal, ratio: Decimal) -> Decimal:
+    """Shares after a split. Rounded to six decimals first, so 30 x 1/3 is 10 and not 9.999..."""
+    return (shares * ratio).quantize(MICRO, ROUND_HALF_UP)
+
+
 def shares_before(c, account_id: int, ticker: str, d: date) -> Decimal:
     """Shares the account held at the end of the trading day before ex-date d, from its orders and applied splits.
     A split counts before that day's orders, which were already in post-split shares."""
-    rows = c.execute("""
-        SELECT (created_at AT TIME ZONE 'America/New_York')::date AS on_d, 1 AS ord, side, shares, NULL::numeric AS ratio
-        FROM paper_orders WHERE account_id = %(a)s AND ticker = %(t)s AND (created_at AT TIME ZONE 'America/New_York')::date < %(d)s
+    rows = c.execute(f"""
+        SELECT {ORDER_DAY} AS on_d, 1 AS ord, side, shares, NULL::numeric AS ratio
+        FROM paper_orders WHERE account_id = %(a)s AND ticker = %(t)s AND {ORDER_DAY} < %(d)s
         UNION ALL
         SELECT d, 0, 'split', shares, ratio FROM paper_events
         WHERE account_id = %(a)s AND ticker = %(t)s AND kind = 'split' AND d < %(d)s
@@ -65,7 +74,7 @@ def shares_before(c, account_id: int, ticker: str, d: date) -> Decimal:
         elif r["side"] == "sell":
             n -= Decimal(r["shares"])
         else:
-            n = (n * Decimal(r["ratio"])).to_integral_value(rounding="ROUND_FLOOR")
+            n = _times(n, Decimal(r["ratio"])).to_integral_value(rounding="ROUND_FLOOR")
     return max(n, Decimal(0))
 
 
@@ -73,14 +82,20 @@ def apply_split(c, a: dict, ticker: str, d: date, ratio: Decimal, close: float |
     before = shares_before(c, a["id"], ticker, d)
     if before <= 0:
         return False
-    exact = before * ratio
+    exact = _times(before, ratio)
     whole = exact.to_integral_value(rounding="ROUND_FLOOR")
     frac = exact - whole
     lieu = (frac * Decimal(str(close))).quantize(CENT, ROUND_HALF_UP) if frac and close else Decimal(0)
     added = whole - before
     pos = c.execute("SELECT shares, cost FROM paper_positions WHERE account_id = %s AND ticker = %s FOR UPDATE", (a["id"], ticker)).fetchone()
+    held = Decimal(pos["shares"]) if pos else Decimal(0)
+    if held + added < 0:
+        # Old shares sold at the new, higher price before this sync knew of the reverse split: take back the money for
+        # the shares that never existed, down to an empty account at most.
+        cash = Decimal(c.execute("SELECT cash FROM paper_accounts WHERE id = %s", (a["id"],)).fetchone()["cash"])
+        lieu -= min(((-held - added) * Decimal(str(close))).quantize(CENT, ROUND_HALF_UP), cash + lieu)
     if pos:
-        shares = Decimal(pos["shares"]) + added
+        shares = held + added
         # The fraction paid out takes its share of the cost with it.
         cost = Decimal(pos["cost"]) - (Decimal(pos["cost"]) * frac / exact).quantize(CENT, ROUND_HALF_UP) if exact else Decimal(pos["cost"])
         if shares > 0:
@@ -112,7 +127,7 @@ def apply_for_ticker(c, ticker: str, divs, splits, closes, today: date | None = 
     """Apply one stock's events to every account that held it. Returns how many were applied."""
     today = today or datetime.now(NY).date()
     accounts = c.execute("""
-        SELECT DISTINCT a.id, (a.started_at AT TIME ZONE 'America/New_York')::date AS start_d
+        SELECT a.id
         FROM paper_accounts a WHERE EXISTS (SELECT 1 FROM paper_orders o WHERE o.account_id = a.id AND o.ticker = %s)
         ORDER BY a.id""", (ticker,)).fetchall()
     done = 0
@@ -121,9 +136,11 @@ def apply_for_ticker(c, ticker: str, divs, splits, closes, today: date | None = 
     for a in accounts:
         c.execute("SELECT id FROM paper_accounts WHERE id = %s FOR UPDATE", (a["id"],))
         for d, kind, v in evs:
-            if d <= a["start_d"] or d > today:
+            if d > today:
                 continue
             k = "split" if kind == 0 else "dividend"
+            if kind == 0 and v % 1 and not closes.get(d):
+                break  # no price yet to pay a fraction with: the next sync applies this and whatever follows it
             seen = c.execute("SELECT 1 FROM paper_events WHERE account_id = %s AND ticker = %s AND kind = %s AND d = %s",
                              (a["id"], ticker, k, d)).fetchone()
             if seen:
