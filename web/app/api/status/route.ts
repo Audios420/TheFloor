@@ -8,7 +8,8 @@ const HOUR = 3600 * 1000;
 
 export async function GET() {
   const [run, counts, kv, src, file] = await Promise.all([
-    one(`SELECT kind, status, started_at, finished_at, stats FROM sync_runs ORDER BY id DESC LIMIT 1`),
+    // Not sync_runs.stats: its error texts can hold an API key, and any signed-in user can read this.
+    one(`SELECT kind, status, started_at, finished_at FROM sync_runs ORDER BY id DESC LIMIT 1`),
     one(`SELECT (SELECT count(*)::int FROM trades) AS trades,
                 (SELECT count(*)::int FROM filings) AS filings,
                 (SELECT count(*)::int FROM filings WHERE status = 'paper') AS paper,

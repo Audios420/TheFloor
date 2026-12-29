@@ -120,7 +120,7 @@ export function LiveBar({ live, onShow }: { live: ReturnType<typeof usePulse>; o
     try { await onShow(); live.accept(p); } finally { setBusy(false); }
   };
   return (
-    <div className="v-livebar" role="status" aria-live="polite">
+    <div className={`v-livebar${live.running ? " is-sync" : ""}`} role="status" aria-live="polite">
       {live.running ? (
         <p className="v-syncline"><i aria-hidden="true" />Updating trades · {live.line || "working"}</p>
       ) : live.fresh > 0 ? (

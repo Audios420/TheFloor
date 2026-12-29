@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 
 from . import context, sync
 from .db import connect, kv_get, kv_set
+from .redact import redact
 
 log = logging.getLogger(__name__)
 
@@ -92,9 +93,9 @@ def run() -> dict:
     except Exception as e:
         c.rollback()
         log.error("Background scans failed: %s", e)
-        _note(c, finished_at=_now(), error=str(e)[:200])
+        _note(c, finished_at=_now(), error=redact(e)[:200])
         c.commit()
-        return {"error": str(e)}
+        return {"error": redact(e)}
     finally:
         try:
             c.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))

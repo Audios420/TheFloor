@@ -62,7 +62,7 @@ export default function SettingsPage() {
 
       <div id="alerts" className="v-anchor">
         <Section title={on === null ? "Alerts" : `Alerts · ${on} of ${RULE_GROUPS.reduce((n, g) => n + g.rules.length, 0)} on`}>
-          {!a.data ? <Skeleton n={3} h={56} /> : RULE_GROUPS.map((g) => (
+          {!a.data ? <div className="v-list"><Skeleton n={3} h={56} /></div> : RULE_GROUPS.map((g) => (
             <div key={g.title} style={{ marginBottom: 14 }}>
               <p className="v-sub">{g.title}</p>
               <div className="v-list">
@@ -88,7 +88,7 @@ export default function SettingsPage() {
               {g.note && <p className="v-note" style={{ margin: "8px 20px 0" }}>{g.note}</p>}
             </div>
           ))}
-          {a.data && <><p className="v-sub">Delivery</p><Delivery settings={a.data.settings} smtp={a.data.smtp} onChange={refresh} /></>}
+          {a.data && <><p className="v-sub">Delivery</p><div className="v-list"><Delivery settings={a.data.settings} smtp={a.data.smtp} onChange={refresh} /></div></>}
         </Section>
       </div>
 

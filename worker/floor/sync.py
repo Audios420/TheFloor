@@ -18,10 +18,11 @@ from difflib import SequenceMatcher, get_close_matches
 
 from . import (alerts, amendments, analytics, bonds, calls, context, contracts, donors, financials, hearings, house, insiders, legislators, lobbying, ocr, options, paper,
                prices, returns,
-               senate, signals, sources, track)
+               senate, signals, sources, steps, track)
 from .db import conn, connect, dsn, kv_get, kv_set
 from .dedupe import remove_house_duplicates
 from .net import PoliteSession
+from .redact import clean_stored, redact
 
 log = logging.getLogger(__name__)
 
@@ -111,7 +112,7 @@ def sync_house(c, d: legislators.Directory, s: PoliteSession, stats: dict) -> No
                 stats["house_filings"] += 1
             except Exception as e:
                 c.rollback()
-                record_filing(c, "House", f.doc_id, mid, name, f.filing_date, f.url, "error", str(e)[:500])
+                record_filing(c, "House", f.doc_id, mid, name, f.filing_date, f.url, "error", redact(e)[:500])
                 log.warning("House filing %s failed: %s", f.doc_id, e)
                 stats["errors"] += 1
             c.commit()
@@ -145,7 +146,7 @@ def sync_senate(c, d: legislators.Directory, s: PoliteSession, stats: dict) -> N
             stats["senate_filings"] += 1
         except Exception as e:
             c.rollback()
-            record_filing(c, "Senate", f.uid, mid, name, f.filed, f.url, "error", str(e)[:500])
+            record_filing(c, "Senate", f.uid, mid, name, f.filed, f.url, "error", redact(e)[:500])
             log.warning("Senate filing %s failed: %s", f.url, e)
             stats["errors"] += 1
         c.commit()
@@ -435,7 +436,7 @@ class Outside:
             c = connect()
         except Exception as e:
             for name, *_ in steps:
-                self.out[name] = {"error": str(e)[:300]}
+                self.out[name] = {"error": redact(e)[:300]}
             return
         try:
             s = session_factory()
@@ -448,7 +449,7 @@ class Outside:
                     c.commit()
                 except Exception as e:
                     c.rollback()
-                    self.out[name] = {"error": str(e)[:300]}
+                    self.out[name] = {"error": redact(e)[:300]}
                     log.warning("Outside data step %s failed (will retry next sync): %s", name, e)
                 finally:
                     if self.progress:
@@ -471,7 +472,11 @@ class Outside:
 
 def outside_data(c=None, progress=None, timings: Timings | None = None) -> dict:
     """All outside data, waiting for it (cli outside). A sync starts it early and joins it later (see run)."""
-    return Outside(progress, timings).start().join()
+    out = Outside(progress, timings).start().join()
+    if c is not None:
+        steps.record(c, out)
+        c.commit()
+    return out
 
 
 class Progress:
@@ -553,6 +558,7 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
                  WHERE status = 'running' AND id IS DISTINCT FROM %s""", (request_id,))
     first_run = not c.execute("SELECT 1 FROM trades LIMIT 1").fetchone()
     run_id = c.execute("INSERT INTO sync_runs (kind, stage) VALUES (%s, 'Starting') RETURNING id", (kind,)).fetchone()["id"]
+    clean_stored(c)
     if request_id:
         c.execute("UPDATE sync_requests SET status = 'running', run_id = %s, picked_at = coalesce(picked_at, now()) WHERE id = %s",
                   (run_id, request_id))
@@ -632,7 +638,7 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
                 stats["paper"] = paper.sync(c, PoliteSession(min_interval=0.35))
         except Exception as e:  # never stops the rest of the sync
             c.rollback()
-            stats["paper"] = {"error": str(e)[:300]}
+            stats["paper"] = {"error": redact(e)[:300]}
         progress("Returns and scores")
         with timings.step("returns and stats"):
             stats["returns"] = returns.refresh(c)
@@ -648,6 +654,8 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
         progress("Outside data")
         with timings.step("waiting for outside data"):
             stats["outside_data"] = outside.join()
+        steps.record(c, stats["outside_data"])
+        c.commit()
         timings.d["outside data (all, side by side)"] = round(time.monotonic() - t_out, 1)
         progress("Context flags")
         with timings.step("context flags"):
@@ -663,7 +671,7 @@ def run(kind: str = "sync", skip_prices: bool = False, request_id: int | None = 
         status, err = "ok", None
     except Exception as e:
         c.rollback()
-        status, err = "error", f"{e}\n{traceback.format_exc()}"[:4000]
+        status, err = "error", redact(f"{e}\n{traceback.format_exc()}")[:4000]
         log.error("Sync failed: %s", err)
         if outside:  # let the threads finish their current step; their connections are their own
             outside.join()

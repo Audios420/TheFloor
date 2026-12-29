@@ -245,7 +245,7 @@ def test_companies_read_by_an_older_parser_are_due_again(db):
                   ('MSFT', now() - interval '7 days', 'ok', 1), ('FDX', now() - interval '7 days', 'ok', 1)""")
     financials.mark(db.c, "JPM", "ok", True)
     due = [r["ticker"] for r in db.c.execute(financials.TODO_SQL, (financials.REFRESH_DAYS,))]
-    assert due == ["AAPL", "MSFT", "FDX"]    # never read first, then most traded; JPM isn't due
+    assert due == ["MSFT", "AAPL", "FDX"]    # most traded first, whether never read or read by the old parser; JPM isn't due
     financials.mark(db.c, "MSFT", "ok")
     meta = db.c.execute("SELECT bank, parser_version FROM financials_meta WHERE ticker = 'JPM'").fetchone()
     assert meta["bank"] is True and meta["parser_version"] == financials.PARSER_VERSION

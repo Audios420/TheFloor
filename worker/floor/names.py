@@ -28,16 +28,38 @@ def words(s: str | None) -> list[str]:
     return re.findall(r"[a-z0-9]+", s)
 
 
-def core_name(name: str | None) -> str | None:
+# Companies the price source spells differently from everyone else: "JP Morgan Chase" files as "JPMORGAN CHASE".
+SPELLINGS = {"JPM": "JPMorgan Chase & Co."}
+
+
+def company_name(ticker: str | None, name: str | None) -> str | None:
+    """The company's name as it's written in public filings."""
+    return SPELLINGS.get(ticker or "", name)
+
+
+def stripped(name: str | None) -> str:
+    """The name without company words at either end: "Wells Fargo & Company" -> "wells fargo"."""
     w = words(name)
-    while w and w[-1] in SUFFIXES:
+    # "and" goes with the word that followed it ("& Company", "& Co."); "Johnson & Johnson" keeps its own.
+    while w and (w[-1] in SUFFIXES or w[-1] == "and"):
         w.pop()
     while w and w[0] == "the":
         w.pop(0)
-    core = " ".join(w)
+    return " ".join(w)
+
+
+def core_name(name: str | None) -> str | None:
+    core = stripped(name)
     if len(core) < 4 or core in TOO_COMMON:
         return None
     return core
+
+
+def exact_name(name: str | None) -> str | None:
+    """For a company core_name turns down as too short or common ("Apple Inc.", "3M Company"): its bare name, to be
+    matched only against names that are the same once their company words are gone. None for every other company."""
+    bare = stripped(name)
+    return bare if bare and core_name(name) is None else None
 
 
 def mentions(text: str | None, core: str | None) -> bool:

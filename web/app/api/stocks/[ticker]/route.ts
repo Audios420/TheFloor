@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { plan, type EventRow } from "@/lib/callsPlan";
 import { one, q, userId } from "@/lib/db";
-import { stockGaps } from "@/lib/v2/gapsCore";
+import { financesStale, stockGaps } from "@/lib/v2/gapsCore";
 
 export const dynamic = "force-dynamic";
 
@@ -29,13 +29,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tic
                  FROM company_events WHERE ticker = $1 AND event_date >= current_date - 400 ORDER BY event_date`, [ticker]),
     q<{ d: string }>(`SELECT to_char(d, 'YYYY-MM-DD') AS d FROM earnings_dates WHERE ticker = $1 AND d >= current_date - 400 ORDER BY d`, [ticker]),
     // What the worker has read for this company so far, to tell "still loading" from "this company has none".
-    one<{ sec_loaded: boolean; has_cik: boolean; fin_status: string | null; fin_bank: boolean | null; ev: number; ev_read: number }>(
+    one<{ sec_loaded: boolean; has_cik: boolean; fin_status: string | null; fin_bank: boolean | null; fin_parser: number | null; ev: number; ev_read: number }>(
       `SELECT EXISTS (SELECT 1 FROM sec_ciks) AS sec_loaded,
               EXISTS (SELECT 1 FROM sec_ciks WHERE ticker = replace(replace($1, '.', '-'), '/', '-')) AS has_cik,
               (SELECT status FROM financials_meta WHERE ticker = $1) AS fin_status,
               -- Banks report cash and debt their own way; the page says so instead of a dash. Read through to_jsonb so
               -- the page still works before the worker has added the column.
               (SELECT (to_jsonb(m) ->> 'bank')::boolean FROM financials_meta m WHERE m.ticker = $1) AS fin_bank,
+              (SELECT (to_jsonb(m) ->> 'parser_version')::int FROM financials_meta m WHERE m.ticker = $1) AS fin_parser,
               (SELECT count(*)::int FROM event_filings WHERE ticker = $1) AS ev,
               (SELECT count(*)::int FROM event_filings WHERE ticker = $1 AND (parsed_at IS NOT NULL OR tries >= 3)) AS ev_read`, [ticker]),
   ]);
@@ -50,7 +51,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tic
   const fallbackName = sec?.name || (await one(`SELECT asset FROM trades WHERE ticker = $1 ORDER BY id DESC LIMIT 1`, [ticker]))?.asset;
   return NextResponse.json({ ticker, name: fallbackName || ticker, sector: sec?.sector || "Other", industry: sec?.industry || null,
     prices, trades, watching: !!watch?.enabled, lobbying: lobbying.reverse(), contracts: contracts.reverse(),
-    earnings: earnings.map((e) => e.d), financials, finBank: !!seen?.fin_bank,
+    earnings: earnings.map((e) => e.d), financials, finBank: !!seen?.fin_bank, finStale: financesStale(seen?.fin_parser),
     // New York's date decides what counts as upcoming, since US calls are scheduled in its time.
     calls, gaps });
 }

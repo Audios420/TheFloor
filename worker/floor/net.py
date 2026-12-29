@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 
 import requests
 
+from .redact import redact
+
 log = logging.getLogger(__name__)
 
 UA = "FloorReport/1.0 (personal, non-commercial STOCK Act disclosure tracker)"
@@ -36,10 +38,11 @@ class PoliteSession:
             self._wait(url)
             try:
                 r = self.session.request(method, url, **kw)
+                r.url = redact(r.url)  # raise_for_status puts the address in its error text, key included
             except requests.RequestException as e:
                 if attempt == self.retries:
-                    raise
-                log.warning("%s %s failed (%s); retrying in %.0fs", method, url, e, delay)
+                    raise type(e)(redact(e)) from None
+                log.warning("%s %s failed (%s); retrying in %.0fs", method, redact(url), redact(e), delay)
             else:
                 if r.status_code not in (429, 500, 502, 503, 504):
                     return r
@@ -47,7 +50,7 @@ class PoliteSession:
                     return r
                 ra = r.headers.get("Retry-After")
                 wait = float(ra) if ra and ra.isdigit() else delay
-                log.warning("%s %s -> %s; backing off %.0fs", method, url, r.status_code, wait)
+                log.warning("%s %s -> %s; backing off %.0fs", method, redact(url), r.status_code, wait)
                 delay = wait
             time.sleep(delay + random.uniform(0, delay / 4))
             delay = min(delay * 2, 300)

@@ -28,6 +28,7 @@ from . import amendments, bonds, context, legislators, senate, sync
 from .db import connect, kv_set
 from .net import PoliteSession
 from .parse_common import parse_date
+from .redact import redact
 
 log = logging.getLogger(__name__)
 
@@ -174,7 +175,7 @@ def _directory() -> legislators.Directory:
 def _plain(e: Exception) -> str:
     if isinstance(e, Plain):
         return str(e)
-    return f"The import stopped with an error and nothing from the file was saved: {str(e)[:200]}. You can try it again."
+    return f"The import stopped with an error and nothing from the file was saved: {redact(e)[:200]}. You can try it again."
 
 
 def drop_stale(c) -> int:
@@ -236,7 +237,7 @@ def run() -> dict:
             c.execute("""UPDATE senate_uploads SET status = 'failed', note = %s, finished_at = now() WHERE id = %s""",
                       (_plain(e), uid))
             c.commit()
-        return {"upload": uid, "status": "failed", "error": str(e)[:200]}
+        return {"upload": uid, "status": "failed", "error": redact(e)[:200]}
     finally:
         try:
             if locked:

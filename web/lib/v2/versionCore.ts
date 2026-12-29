@@ -23,10 +23,20 @@ export function versionLine(state: VersionState, running: string | null, latest:
   return "Couldn't compare the versions.";
 }
 
-/** One line on an Update now request: what the server is doing, or how it ended. */
-export function requestLine(r: DeployRequest | null, restarting: boolean): string | null {
+/**
+ * A finished request about a version the site has since moved past (a later automatic update): "Updated to version
+ * 85c0966." is no longer news. Kept when either version is unknown.
+ */
+export function outdated(r: DeployRequest, running: string | null): boolean {
+  if ((r.status !== "done" && r.status !== "up_to_date") || !r.sha || !running) return false;
+  const a = r.sha.toLowerCase(), b = running.toLowerCase();
+  return !a.startsWith(b) && !b.startsWith(a);
+}
+
+/** One line on an Update now request: what the server is doing, or how it ended. Null when there's nothing current to say. */
+export function requestLine(r: DeployRequest | null, restarting: boolean, running: string | null = null): string | null {
   if (restarting) return "The site is restarting for the update. This page reconnects on its own.";
-  if (!r) return null;
+  if (!r || outdated(r, running)) return null;
   switch (r.status) {
     case "pending": return "Asked the server. It picks this up within a minute.";
     case "checking": return r.note || "Checking GitHub for the newest version.";

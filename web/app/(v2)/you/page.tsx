@@ -63,11 +63,11 @@ export default function YouPage() {
       )}
       <Link href="/settings#alerts" className="v-note v-more">Alert rules and how alerts reach you are in Settings ›</Link>
       <Section title="Paper trading">
-        <Link href="/paper" className="v-card v-li">
+        <div className="v-list"><Link href="/paper" className="v-card v-li">
           <div className="v-li__main"><b>Your paper accounts and member portfolios</b>
             <small>{pa.data ? `${pa.data.accounts.length} ${pa.data.accounts.length === 1 ? "account" : "accounts"}` : "Accounts"}{p.data ? ` · copying ${p.data.portfolios.length} ${p.data.portfolios.length === 1 ? "member" : "members"}` : ""} · pretend money</small></div>
           <div className="v-li__end">›</div>
-        </Link>
+        </Link></div>
       </Section>
       <Section title="Following">
         <div className="v-list">

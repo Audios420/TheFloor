@@ -25,7 +25,9 @@ async function status() {
     senateFile(),
     sources(),
   ]);
-  return { upload, senate_file: file, source: src.Senate || null };
+  // Without the source's raw error text; the page only needs whether it refused.
+  const st = src.Senate;
+  return { upload, senate_file: file, source: st ? { ok: st.ok, refused: !!st.refused } : null };
 }
 
 const fail = (error: string, code = 400, extra: Record<string, unknown> = {}) => NextResponse.json({ error, ...extra }, { status: code });

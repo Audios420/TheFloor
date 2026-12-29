@@ -9,7 +9,7 @@ import { REASON_LABEL, optionLabel, type V2Trade } from "@/components/v2/TradeCa
 import { useData } from "@/components/v2/data";
 import { FLAG_LABEL, flagText } from "@/components/v2/flags";
 import { ErrorLine, Footer, Skeleton } from "@/components/v2/ui";
-import { day, lagLabel, pct, range } from "@/lib/format";
+import { day, lagLabel, midSentence, pct, range } from "@/lib/format";
 
 interface Move { from: string; to: string; pct: number; spy_pct: number | null }
 interface Detail {
@@ -69,12 +69,12 @@ export default function TradePage() {
         <button type="button" className="v-back" onClick={() => (history.length > 1 ? router.back() : router.push("/trades"))}>‹ Back</button>
       </div>
       <ErrorLine text={error} />
-      {!t || !d ? <Skeleton n={3} h={120} /> : (
+      {!t || !d ? <div className="v-stack"><Skeleton n={3} h={120} /></div> : (
         <>
           <header className="v-head">
             <p className="v-eyebrow"><Link href={`/m/${t.slug}`}>{t.chamber === "Senate" ? "Sen." : "Rep."} {t.full_name}</Link> · <span className={`p-${t.party || "I"}`}>{t.party || "?"}-{t.state}</span></p>
             <h1 className="v-title">{PAST[t.type]} {t.ticker ? <Link href={`/s/${t.ticker}`} className="v-tick">{t.ticker}</Link> : (t.company || t.asset)}</h1>
-            <p className="v-muted" style={{ margin: "4px 0 0" }}>{range(t.amount_low, t.amount_high)}{t.option_kind ? ` · ${optionLabel(t).toLowerCase()}` : ""}{t.company && t.ticker ? ` · ${t.company}` : ""}</p>
+            <p className="v-muted" style={{ margin: "4px 0 0" }}>{range(t.amount_low, t.amount_high)}{t.option_kind ? ` · ${midSentence(optionLabel(t))}` : ""}{t.company && t.ticker ? ` · ${t.company}` : ""}</p>
           </header>
           <div className="v-tiles">
             <div className="v-card v-tile"><b>{day(t.trade_date)}</b><small>Traded</small></div>

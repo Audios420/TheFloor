@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from .db import kv_get, kv_set
+from .redact import redact
 
 KEY = "sources"
 
@@ -18,7 +19,7 @@ def record(c, name: str, error: Exception | str | None = None, refused: bool = F
     if error is None:
         st[name] = {"ok": True, "at": now}
     else:
-        st[name] = {"ok": False, "at": now, "refused": refused, "error": str(error)[:200],
+        st[name] = {"ok": False, "at": now, "refused": refused, "error": redact(error)[:200],
                     "since": prev.get("since") if prev and not prev.get("ok", True) and prev.get("since") else now}
     kv_set(c, KEY, st)
     return st[name]
